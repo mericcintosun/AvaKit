@@ -12,10 +12,10 @@
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs"
   },
   "dependencies": {
-    "viem": "2.57.17"
+    "viem": "2.58.10"
   },
   "devDependencies": {
-    "wrangler": "4.165.0"
+    "wrangler": "4.172.1"
   },
   "engines": {
     "node": ">=20.11"
