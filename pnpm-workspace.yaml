@@ -8,4 +8,4 @@ catalog:
   typescript: 6.0.3
   tsup: 8.5.1
   vitest: 4.1.12
-  "@types/node": 26.6.6
+  "@types/node": 26.6.11
