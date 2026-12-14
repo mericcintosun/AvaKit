@@ -87,7 +87,20 @@ function assertTestnet(chain: AvaChain, action: "connect on" | "switch to"): voi
 }
 
 /**
- * How every refusal on the send path opens, so that the verdict survives a UI
+ * `chain` as it is now, for the wallet to keep. The object is the app's, and an
+ * app can change it later: a store that merges its updates in place writes the
+ * new chain into it. That must not move the wallet, whose chain passed
+ * `assertTestnet` as it was. Read field by field, because a definition can be a
+ * class instance or built on another one, and a spread copies only an object's
+ * own fields.
+ */
+function snapshot(chain: AvaChain): AvaChain {
+  const { id, name, rpcUrl, rpcUrls, explorerUrl, faucetUrl, nativeCurrency, testnet } = chain;
+  return { id, name, rpcUrl, rpcUrls, explorerUrl, faucetUrl, nativeCurrency, testnet };
+}
+
+/**
+ * How every refusal to sign or send opens, so that the verdict survives a UI
  * that shows only the start of an error.
  */
 const NOTHING_SENT = "Nothing was signed or sent: ";
@@ -128,6 +141,72 @@ function otherChainError(
           "or connect a real wallet (injected / social) to use mainnet."
       : `${start}. The temporary (burner) wallet signs only for the chain its definition names. ` +
           `Make the definition's id and ${field} describe the same chain, then try again.`,
+  );
+}
+
+/** An EIP-712 request as `JSON.parse` returns it, so nothing in it is certain. */
+interface TypedDataRequest {
+  domain?: { chainId?: unknown } | null;
+  types?: { EIP712Domain?: unknown } | null;
+  primaryType?: unknown;
+  message?: unknown;
+}
+
+/**
+ * The chain a signature over `data` would be for, or undefined when the data
+ * names none. The id is the domain's `chainId`, converted the way viem converts
+ * it to sign: from a number, a decimal string or a hex string. It counts only
+ * when it is part of what is signed, as the uint256 that EIP-712 makes it. That
+ * is up to the request's own `EIP712Domain` type, if it lists one; without one,
+ * every EIP-712 field the domain has is signed.
+ */
+function signedChainId(data: TypedDataRequest | null): bigint | undefined {
+  const fields = data?.types?.EIP712Domain;
+  const signed =
+    fields === undefined ||
+    (Array.isArray(fields) &&
+      fields.some((field) => field?.name === "chainId" && field.type === "uint256"));
+  if (!signed) {
+    return undefined;
+  }
+  try {
+    return BigInt(data?.domain?.chainId as string);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The refusal for typed data that is not for the chain the wallet is on.
+ * `found` is the chain it is for, or undefined when it names none. Unlike with
+ * `otherChainError`, the chain's definition is fine: it is the request that has
+ * to change, or the wallet.
+ *
+ * The advice has to hold for data the app did not write. Some services fix the
+ * domain and leave the chain out of it (Circle Gateway, Snapshot), and adding
+ * one there makes a signature they reject. Nor does the burner know every
+ * mainnet, so a chain it does not recognize may be one.
+ */
+function otherTypedDataError(chain: AvaChain, found: bigint | undefined): WalletConnectionError {
+  const start = `${NOTHING_SENT}the typed data to sign`;
+  if (found === undefined) {
+    return new WalletConnectionError(
+      `${start} names no chain, so its signature would be valid on every chain, mainnets ` +
+        "included. Connect a real wallet (injected / social) to sign it as it is. If your app " +
+        `makes this data, the temporary (burner) wallet signs it for ${chain.name} once its ` +
+        `domain has chainId ${chain.id}, listed as a uint256 in the EIP712Domain type if the ` +
+        "data has that type.",
+    );
+  }
+  return new WalletConnectionError(
+    isKnownMainnetId(found)
+      ? `${start} is for chain ${found}, which is a mainnet. The temporary (burner) wallet is ` +
+          "testnet-only. Connect a real wallet (injected / social) to use mainnet."
+      : `${start} is for chain ${found}, but the temporary (burner) wallet is on ${chain.name} ` +
+          `(chain ${chain.id}) and signs only for the chain it is on. If chain ${found} is a ` +
+          "testnet, move the wallet to it with ensureChain(provider, chain) first; for a mainnet, " +
+          "connect a real wallet (injected / social). If your app makes this data and means " +
+          `${chain.name}, set the domain's chainId to ${chain.id}.`,
   );
 }
 
@@ -258,11 +337,22 @@ type BurnerProvider = EIP1193Provider & AvaChainSwitcher;
  * order whose node has confirmed the chain, and the burner keeps to it. When a
  * send finds that node gone, the next send asks again and moves on.
  *
- * Message and typed-data signatures are not transactions and are not bound to
- * the node's chain.
+ * Typed data (EIP-712) is signed by the same rule: for the chain the wallet is
+ * on, or not at all. It is how an app asks for a token allowance or a payment
+ * without a transaction, and the signature works for whoever holds it, so one
+ * for a mainnet would be as good as a transaction there. The signer refuses
+ * data whose domain names another chain, and data that names none, which would
+ * hold on every chain. No node is asked: a contract checks the id inside the
+ * signature, not where it was made.
+ *
+ * A plain message (`personal_sign`) has no field for a chain, so it is signed
+ * as it is.
  */
 function createBurnerProvider(account: PrivateKeyAccount, initialChain: AvaChain): BurnerProvider {
-  /** The burner's account, able to sign transactions for `target` and for no other chain. */
+  /**
+   * The burner's account, able to sign transactions and typed data for `target`
+   * and for no other chain.
+   */
   function signerFor(target: AvaChain): PrivateKeyAccount {
     const signTransaction = (async (
       transaction: { chainId?: number },
@@ -277,7 +367,22 @@ function createBurnerProvider(account: PrivateKeyAccount, initialChain: AvaChain
       }
       return account.signTransaction(transaction as never, options);
     }) as PrivateKeyAccount["signTransaction"];
-    return { ...account, signTransaction };
+    const signTypedData = (async (data: TypedDataRequest | null) => {
+      const found = signedChainId(data);
+      if (!data || found !== BigInt(target.id)) {
+        throw otherTypedDataError(target, found);
+      }
+      // The id goes on in the form it was checked in, with the request's four
+      // parts and nothing else, so that viem cannot read another chain from it.
+      const { domain, types, primaryType, message } = data;
+      return account.signTypedData({
+        domain: { ...domain, chainId: found },
+        types,
+        primaryType,
+        message,
+      } as never);
+    }) as PrivateKeyAccount["signTypedData"];
+    return { ...account, signTransaction, signTypedData };
   }
 
   /** A wallet client that signs for `target` and talks to the node at `url` and no other. */
@@ -318,7 +423,8 @@ function createBurnerProvider(account: PrivateKeyAccount, initialChain: AvaChain
     readonly reads: ReturnType<Transport>;
   }
 
-  function linkTo(next: AvaChain, previous?: ChainLink): ChainLink {
+  function linkTo(definition: AvaChain, previous?: ChainLink): ChainLink {
+    const next = snapshot(definition);
     const endpoints = rpcEndpoints(next);
     const sameNodes =
       previous !== undefined &&
@@ -465,7 +571,8 @@ function createBurnerProvider(account: PrivateKeyAccount, initialChain: AvaChain
         return account.signMessage({ message: { raw: p[1] as Hex } });
       case "eth_signTypedData_v4":
       case "eth_signTypedData":
-        return account.signTypedData(
+        // Signed by the account bound to the wallet's chain, like a transaction.
+        return signerFor(link.chain).signTypedData(
           JSON.parse(p[1] as string) as Parameters<typeof account.signTypedData>[0],
         );
       case "eth_sendTransaction": {
