@@ -9,3 +9,9 @@ catalog:
   tsup: 8.5.1
   vitest: 4.1.12
   "@types/node": 26.6.6
+
+# Packages that pin an older ws 8 exactly (viem and ethers, for example) would
+# otherwise bring back a version with a high severity advisory. Remove this once
+# they ask for 8.23.2 or newer themselves.
+overrides:
+  ws@8: 8.23.2
