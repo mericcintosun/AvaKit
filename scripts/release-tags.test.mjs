@@ -8,6 +8,7 @@ import { publishablePackages } from "./release-packages.mjs";
 import {
   changelogEntry,
   githubApi,
+  LATEST_PACKAGE,
   parseReleased,
   releasePlan,
   TAGGER,
@@ -124,9 +125,17 @@ test("releasePlan follows package order, reads the notes from this checkout, and
       name: "@scope/lib",
       version: "1.1.0-beta.0",
       prerelease: true,
+      latest: false,
       body: "- New.",
     },
-    { tag: "tool@3.0.0", name: "tool", version: "3.0.0", prerelease: false, body: null },
+    {
+      tag: "tool@3.0.0",
+      name: "tool",
+      version: "3.0.0",
+      prerelease: false,
+      latest: false,
+      body: null,
+    },
   ]);
   assert.throws(
     () => releasePlan(["tool@2.9.9"], list),
@@ -148,6 +157,20 @@ test("releasePlan accepts every package of this commit at its own version", () =
   );
   assert.equal(plan.length, 5);
   for (const item of plan) assert.equal(typeof item.body, "string");
+  // Written out, so that neither a changed constant nor a renamed package goes
+  // unnoticed: the label would move to another package, or to nobody.
+  assert.deepEqual(
+    plan.filter((item) => item.latest).map((item) => item.name),
+    ["create-avalanche-app"],
+  );
+});
+
+test("releasePlan never asks for the Latest label for a prerelease of the scaffolder", (t) => {
+  const [lib] = packages(t);
+  const list = [{ ...lib, name: LATEST_PACKAGE }];
+  const [item] = releasePlan([`${LATEST_PACKAGE}@1.1.0-beta.0`], list);
+  assert.equal(item.prerelease, true);
+  assert.equal(item.latest, false);
 });
 
 /** An in-memory GitHub: `tags` maps a tag name to the commit it is on. */
@@ -186,12 +209,17 @@ function fakeApi({ tags = {}, releases = [] } = {}) {
 }
 
 const PLAN = [
-  { tag: "@avakit/core@0.2.3", prerelease: false, body: "### Patch Changes\n\n- Fixed." },
-  { tag: "tool@1.0.0", prerelease: false, body: null },
+  {
+    tag: "@avakit/core@0.2.3",
+    prerelease: false,
+    latest: false,
+    body: "### Patch Changes\n\n- Fixed.",
+  },
+  { tag: "tool@1.0.0", prerelease: false, latest: false, body: null },
 ];
 const now = () => new Date("2026-11-21T12:00:00.000Z");
 
-test("tagAndRelease creates an annotated tag and a release exactly as changesets/action did", async () => {
+test("tagAndRelease creates the tag and release changesets/action did, without the Latest label", async () => {
   const { api, calls } = fakeApi();
   const done = await tagAndRelease({ plan: PLAN, api, sha: SHA, now, log: () => {} });
   assert.deepEqual(done, [
@@ -220,6 +248,7 @@ test("tagAndRelease creates an annotated tag and a release exactly as changesets
           name: "@avakit/core@0.2.3",
           body: "### Patch Changes\n\n- Fixed.",
           prerelease: false,
+          make_latest: "false",
         },
       ],
       // A package without a changelog gets its tag and no release.
@@ -240,6 +269,24 @@ test("tagAndRelease creates an annotated tag and a release exactly as changesets
     name: "github-actions[bot]",
     email: "41898282+github-actions[bot]@users.noreply.github.com",
   });
+});
+
+test("tagAndRelease gives the Latest label to the scaffolder's release alone, as the API's strings", async () => {
+  const { api, calls } = fakeApi();
+  const plan = [
+    { tag: "create-avalanche-app@0.5.1", prerelease: false, latest: true, body: "- New." },
+    { tag: "@avakit/mcp@0.3.1", prerelease: false, latest: false, body: "- New." },
+  ];
+  await tagAndRelease({ plan, api, sha: SHA, now, log: () => {} });
+  assert.deepEqual(
+    calls
+      .filter(([call]) => call === "createRelease")
+      .map(([, body]) => [body.tag_name, body.make_latest]),
+    [
+      ["create-avalanche-app@0.5.1", "true"],
+      ["@avakit/mcp@0.3.1", "false"],
+    ],
+  );
 });
 
 test("tagAndRelease finishes what an earlier run started, and never moves a tag", async () => {
