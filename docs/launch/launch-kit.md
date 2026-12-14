@@ -174,7 +174,7 @@ Just shipped **AvaKit** 🔺 — open-source `create-avalanche-app`. One command
 
 - [ ] YouTube video public + title/description/tags set (see the earlier metadata)
 - [ ] README video badge live (done) + repo topics set (avalanche, web3, nextjs, cli, mcp, scaffolding)
-- [ ] Enable GitHub Discussions (issue template `config.yml` links to it)
+- [ ] Enable GitHub Discussions, then link to it from the issue template `config.yml`
 - [ ] Post the X thread (pin it); tag @avax / Avalanche accounts where appropriate
 - [ ] Publish the dev.to article; cross-post to the blog
 - [ ] Product Hunt submission (schedule for a weekday 12:01am PT)
