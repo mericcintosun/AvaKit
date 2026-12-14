@@ -126,6 +126,15 @@ describe("burnerAdapter", () => {
     await expect(adapter.connect()).rejects.toThrow(/testnet-only/);
   });
 
+  // `{ ...fuji }` brings `testnet: true` along, and an id from the environment is
+  // a string.
+  it("refuses C-Chain when its id is a string and the definition says testnet: true", async () => {
+    const chain = { ...fuji, id: "43114" as unknown as number, rpcUrl: cChain.rpcUrl };
+    const adapter = burnerAdapter({ privateKey: TEST_KEY, persist: false, chain });
+    await expect(adapter.connect()).rejects.toThrow(/testnet-only/);
+    await expect(adapter.switchChain?.(chain)).rejects.toThrow(/testnet-only/);
+  });
+
   it("refuses to switch to mainnet", async () => {
     const adapter = burnerAdapter({ privateKey: TEST_KEY, persist: false, chain: fuji });
     await adapter.connect();
