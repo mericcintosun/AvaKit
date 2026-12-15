@@ -1,5 +1,13 @@
 # @avakit/studio
 
+## 0.1.16
+
+### Patch Changes
+
+- Updated dependencies [d01c0de]
+- Updated dependencies [f8d2259]
+  - @avakit/core@0.2.4
+
 ## 0.1.15
 
 ### Patch Changes

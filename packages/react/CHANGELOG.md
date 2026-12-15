@@ -1,5 +1,14 @@
 # @avakit/react
 
+## 0.2.4
+
+### Patch Changes
+
+- d01c0de: The refusal to use the temporary (burner) wallet on a mainnet now names the chain's id next to its name. A definition that spreads `fuji` and replaces only the id and the RPC keeps the name "Avalanche Fuji", and the old sentence then said that a testnet-only wallet cannot be used on a testnet.
+- Updated dependencies [d01c0de]
+- Updated dependencies [f8d2259]
+  - @avakit/core@0.2.4
+
 ## 0.2.3
 
 ### Patch Changes
