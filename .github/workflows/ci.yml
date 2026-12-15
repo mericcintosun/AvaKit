@@ -270,11 +270,12 @@ jobs:
       - name: Scaffold + typecheck + build with Yarn ${{ matrix.yarn }}
         env:
           SMOKE_PM: yarn
-          YARN_LINE: ${{ matrix.yarn }}
+          # Not YARN_…: Yarn reads every variable with that prefix as a setting.
+          EXPECTED: ${{ matrix.yarn }}
         run: |
           case "$(yarn --version)" in
-            "$YARN_LINE".*) ;;
-            *) echo "::error::expected Yarn $YARN_LINE, found $(yarn --version)"; exit 1 ;;
+            "$EXPECTED".*) ;;
+            *) echo "::error::expected Yarn $EXPECTED, found $(yarn --version)"; exit 1 ;;
           esac
           bash scripts/smoke-template.sh nft-mint "$RUNNER_TEMP/smoke"
 
