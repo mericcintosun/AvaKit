@@ -1,10 +1,10 @@
 # Signer, retry and dependency failures
 
-How AvaKit fails, in the versions on npm today. Each row is tested in the repository. Last updated 2026-11-22.
+How AvaKit fails, in the versions on npm today. Each row is tested in the repository. Last updated 2026-12-15.
 
 ## On npm today
 
-create-avalanche-app 0.5.0, @avakit/core 0.2.3, @avakit/react 0.2.3, @avakit/mcp 0.3.0 and @avakit/studio 0.1.15, released on 2026-11-22.
+@avakit/core 0.2.4, @avakit/react 0.2.4, @avakit/mcp 0.3.1 and @avakit/studio 0.1.16, released on 2026-12-15, and create-avalanche-app 0.5.0, released on 2026-11-22. A new app installs the new core and react: its version ranges accept them.
 
 ### Signer
 
@@ -33,13 +33,13 @@ create-avalanche-app 0.5.0, @avakit/core 0.2.3, @avakit/react 0.2.3, @avakit/mcp
 | Failure | What happens |
 |---|---|
 | pnpm missing, or the install fails | The CLI uses the package manager that launched it, npm by default, and checks every command. A failure exits non-zero with the manual steps. Before create-avalanche-app 0.4.2 it printed "Done" and exited 0 with nothing installed. |
-| Old Node.js | The scaffolder needs Node.js 22 or newer. On an older one it stops with one line before creating anything. Every package declares Node.js 22 or newer (the four libraries from this release), and CI checks that this is the oldest Node.js it tests on. Node.js 22, 24 and 26 are tested. |
+| Old Node.js | The scaffolder needs Node.js 22 or newer. On an older one it stops with one line before creating anything. Every package declares Node.js 22 or newer (the four libraries since the release of 2026-11-22), and CI checks that this is the oldest Node.js it tests on. Node.js 22, 24 and 26 are tested. |
 | First start of the MCP server | The server is published as one bundled file whose only dependency is the scaffolder. A first start installs 48 packages instead of about 150, and takes about 5 seconds instead of 34 on an empty npm cache. Claude Code waits 30 seconds. CI and the release job install the packed server on an empty cache before anything is published. |
 | Dependencies drift | Templates pin their direct dependencies, and CI fails when two templates disagree. The clean-machine run (`e2e-fuji.yml`, started by hand on 19 November, the day before its daily schedule began) caught one case: the social login SDK pulls in vitest, whose peer dependencies crashed npm 10, the npm that ships with Node.js 22. Apps now ship a one-line `.npmrc` that avoids it. The fix was released the same day, and the run is green on Node.js 22, 24 and 26. |
 | The eERC template's upstream changes | It is pinned to upstream's security fixes of 2026-08-31, so `npm run deploy:eerc` deploys verifiers that match the circuits the app proves with. At the old pin, which create-avalanche-app 0.4.3 and earlier scaffold, that script failed on a clean machine, or would have deployed verifiers that reject every real proof. CI checks the pin. |
 | A template needs Avalanche CLI | `icm-messenger`, `l1-launch` and `token-bridge` are marked experimental. The wizard, a non-interactive run, `--help` and the MCP server's `list_templates` say so. Studio labels its Avalanche CLI views the same way. |
 
-The faucet Worker is deployed apart from npm. Since its deploy of 2026-11-22, the hosted faucet has a daily drip budget and a kill switch, with two refusals of its own: `429 daily_limited` and `503 faucet_paused`. @avakit/core 0.2.3 retries neither, and reports a pause as `code: "paused"`, not as an empty faucet. @avakit/mcp 0.3.0 says either that the faucet is paused or that its daily limit is reached and when it resets. Older versions read both by their status alone, as a rate limit and as an empty faucet.
+The faucet Worker is deployed apart from npm. Since its deploy of 2026-11-22, the hosted faucet has a daily drip budget and a kill switch, with two refusals of its own: `429 daily_limited` and `503 faucet_paused`. From 0.2.3, @avakit/core retries neither, and reports a pause as `code: "paused"`, not as an empty faucet. From 0.3.0, @avakit/mcp says either that the faucet is paused or that its daily limit is reached and when it resets. Older versions read both by their status alone, as a rate limit and as an empty faucet.
 
 ## Still open
 

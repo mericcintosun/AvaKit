@@ -209,7 +209,7 @@ without it are the 404 pages of the paths `proxy.ts` does not see: a path with a
   script that does (`'strict-dynamic'`). An injected `<script>` or inline event handler
   does not run, and JavaScript `eval` is refused.
 - The browser may connect only to the site itself, the Fuji RPC endpoints of the
-  `@avakit/core` the site is built with (0.2.3 names two: Ava Labs' API and PublicNode),
+  `@avakit/core` the site is built with (0.2.4 names two: Ava Labs' API and PublicNode),
   the faucet and the decoder the 3D models need.
 - No plugins, no `<base>` or form posts pointing to another site, and no framing by
   another site.

@@ -97,13 +97,17 @@ const { address, provider } = await social.connect();`}
         page can read it. That is the intended trade-off for a testnet identity holding a faucet
         drip, and nothing else: it refuses to connect on mainnet, and you should never send real
         funds to a burner address. Before it first sends through one of the chain's RPC endpoints,
-        it asks that endpoint's node which chain it serves and refuses a mismatch, and it signs only
-        for the chain id the definition names. On a chain with several endpoints, each transaction
-        goes through one node that has confirmed the chain, and is never sent twice; a refusal names
-        such an endpoint by its origin, never by a URL that could hold an API key.{" "}
-        <C>clearBurner()</C> deletes the key, and <C>persist: false</C> keeps it in memory only.
-        With every other adapter the key is generated, stored, and used inside the wallet provider,
-        and AvaKit only ever sees a signing interface.
+        it asks that endpoint's node which chain it serves and refuses a mismatch, and it signs a
+        transaction only for the chain id the definition names. From 0.2.4 the same goes for EIP-712
+        typed data, such as a token permit or a USDC payment: it refuses data whose domain names
+        another chain, or no chain at all, because that signature would be valid on every chain. A
+        plain message (<C>personal_sign</C>) has no field for a chain and is signed as it is. On a
+        chain with several endpoints, each transaction goes through one node that has confirmed the
+        chain, and is never sent twice; a refusal names such an endpoint by its origin, never by a
+        URL that could hold an API key. <C>clearBurner()</C> deletes the key, and{" "}
+        <C>persist: false</C> keeps it in memory only. With every other adapter the key is
+        generated, stored, and used inside the wallet provider, and AvaKit only ever sees a signing
+        interface.
       </Note>
 
       <H2>Clients & network</H2>

@@ -40,7 +40,7 @@ const FAUCET_URL = process.env.NEXT_PUBLIC_AVAKIT_FAUCET_URL;
  *
  * Written out rather than read from `fuji.faucetUrl`: @avakit/core before 0.2.1
  * pointed `fuji.faucetUrl` at the older core.app address that only redirects
- * here. The site now installs 0.2.3, whose chain definition carries this same
+ * here. The site now installs 0.2.4, whose chain definition carries this same
  * URL, so this constant could read it instead.
  */
 const PUBLIC_FAUCET_URL = "https://build.avax.network/console/primary-network/faucet";
@@ -257,7 +257,7 @@ function Flow() {
   // <AvaKitProvider>. It was written for @avakit/react 0.2.0, whose automatic
   // drip swallowed a refusal and never retried, which would leave the visitor
   // on a spinner with no reason and no way forward. Here every outcome ends in a
-  // state the step below can render. The site now installs 0.2.3, whose
+  // state the step below can render. The site now installs 0.2.4, whose
   // provider reports its drip through useFaucet(), refusal included, and
   // retries a temporary failure, so this request could go back to it.
   const requestDrip = useCallback(async (to: Address) => {
