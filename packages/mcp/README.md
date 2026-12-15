@@ -31,7 +31,7 @@ Cursor, Claude Desktop and other clients that read a JSON config:
 
 A client only waits so long for a server to connect — 30 seconds in Claude Code — and the first `npx -y @avakit/mcp` on a machine has to download the server before it can start it. To keep that download small, the server is published as one file with its libraries (the MCP SDK, viem, zod and `@avakit/core`) inside it, and has a single dependency: `create-avalanche-app`, which holds the templates.
 
-- **The first start** on an empty npm cache downloads 48 packages, 28 MB on disk — the server, `create-avalanche-app`, and what its interactive wizard needs. On a fast connection that took 2 to 4 seconds, and the server answered a client 0.1 to 0.2 seconds after it was started. The repository's `scripts/smoke-mcp.sh` measures this, on a real install with an empty cache, in every CI run. Up to 0.1.27 a first start downloaded about 150 packages, 122 MB, and was measured at 34 seconds on a busy machine: longer than a client waits.
+- **The first start** on an empty npm cache downloads 43 packages, 28 MB on disk — the server, `create-avalanche-app`, and what its interactive wizard needs. On a fast connection that took 2 to 4 seconds, and the server answered a client 0.1 to 0.2 seconds after it was started. The repository's `scripts/smoke-mcp.sh` measures this, on a real install with an empty cache, in every CI run. Up to 0.1.27 a first start downloaded about 150 packages, 122 MB, and was measured at 34 seconds on a busy machine: longer than a client waits.
 - **Every later start** downloads nothing: `npx` finds the server in npm's cache.
 - **On a slow network**, download the server before you add it to a client. In a terminal, run
 
