@@ -1,5 +1,12 @@
 # @avakit/core
 
+## 0.2.4
+
+### Patch Changes
+
+- d01c0de: The refusal to use the temporary (burner) wallet on a mainnet now names the chain's id next to its name. A definition that spreads `fuji` and replaces only the id and the RPC keeps the name "Avalanche Fuji", and the old sentence then said that a testnet-only wallet cannot be used on a testnet.
+- f8d2259: The temporary (burner) wallet now signs EIP-712 typed data, such as a token permit or a USDC payment, only for the chain it is on, the way it already signed transactions. Until now it signed typed data for any chain, mainnets included. Data whose domain names another chain is refused with nothing signed, and so is data that names no chain, because that signature would be valid on every chain: give the domain the `chainId` of the wallet's chain, or use a real wallet for a service that fixes its domain without one (Circle Gateway burn intents, for example). `personal_sign` messages have no field for a chain and are signed as before. The wallet also keeps its own copy of the chain definition, so an app that changes that object in place no longer moves the wallet to another chain, and C-Chain's id (43114) is recognized as a mainnet when a definition gives it as a string.
+
 ## 0.2.3
 
 ### Patch Changes
