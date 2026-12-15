@@ -16,9 +16,10 @@ Some protections below arrived on 2026-11-22, in that day's release (`@avakit/co
   AvaKit's browser code only uses a signing interface and never sees a seed phrase or
   private key.
 - **AvaKit code handles a private key in two deliberate cases, both throwaway and both
-  refused on every mainnet:** the temporary in-browser wallet (`burnerAdapter()`, for
-  testnets and local devnets) and the MCP server's session test wallet (for the Fuji
-  testnet only). Each has a section below. Neither may ever hold real value.
+  refused on C-Chain mainnet and on every chain not marked as a testnet:** the temporary
+  in-browser wallet (`burnerAdapter()`, for testnets and local devnets) and the MCP
+  server's session test wallet (for the Fuji testnet only). Each has a section below.
+  Neither may ever hold real value.
 - **No secrets in code or logs.** Secrets — deploy keys, RPC and API keys — are read
   from environment variables and are never written to logs or tool output. (The
   Web3Auth client ID bundled in the scaffolded templates is not a secret: a client ID
@@ -46,6 +47,15 @@ up: the five Fuji templates on Fuji, the other three on their local devnet.
     definition names. Any node it asks that names another chain stops the send there.
   - It signs every transaction for the definition's chain id only. A node that passes the
     check and then lies still gets nothing but a signature that every other chain rejects.
+  - It signs EIP-712 typed data, which is how an app asks for a token allowance or a
+    payment without a transaction, only when the data's domain names the chain the wallet is
+    on (from `@avakit/core` 0.2.4; up to 0.2.3 it signs typed data for any chain). It
+    refuses data for another chain, and data that names no chain, because that signature
+    would be valid on every one. A plain message (`personal_sign`) has no field for a chain,
+    so it is signed as it is.
+  - It stays on the chain it was given. From 0.2.4 it keeps its own copy of the definition,
+    so an app that later changes that object in place does not move the wallet, and it
+    recognizes 43114 also when a definition gives the id as a string.
   - A chain can list several endpoints (`rpcUrls`, from `@avakit/core` 0.2.3; up to 0.2.2
     it has one per chain). The burner sends each transaction through one of them: the
     first, in the chain's order, whose node has confirmed the chain. Every request of that send goes
@@ -55,9 +65,12 @@ up: the five Fuji templates on Fuji, the other three on their local devnet.
     place in `rpcUrls` and its origin, never by the whole URL, which can hold a password or
     an API key.
 
-  A testnet label on a mainnet RPC therefore gets "Nothing was signed or sent" instead of
-  a mainnet transaction. A template scaffolded for C-Chain does not offer the burner at
-  all. `clearBurner()` deletes the key, and `persist: false` keeps it in memory only.
+  A definition whose id and RPC disagree, such as Fuji's with a mainnet RPC, therefore gets
+  "Nothing was signed or sent" instead of a mainnet transaction. The burner cannot tell when
+  a definition is wrong about itself: apart from 43114, which it always refuses, one that
+  has another mainnet's own id and RPC with `testnet: true`, for example because it spreads
+  `fuji`, is taken at its word. A template scaffolded for C-Chain does not offer the burner
+  at all. `clearBurner()` deletes the key, and `persist: false` keeps it in memory only.
 - **What it must never be used for.** It is a throwaway testnet identity holding a
   faucet drip, and nothing else. Never send real funds to a burner address, and never
   present a burner as a way to hold value. Treat it as a session, not a wallet.

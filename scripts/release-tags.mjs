@@ -11,6 +11,9 @@
 //     version has a `-` in it. A package without a CHANGELOG.md gets the tag
 //     and no release, as before.
 //
+// One thing differs: only LATEST_PACKAGE's release takes the repository's
+// "Latest" label.
+//
 // Usage (the tag job of release.yml):
 //   RELEASED='["@avakit/core@0.2.3"]' node scripts/release-tags.mjs
 // with GITHUB_TOKEN (contents: write), GITHUB_REPOSITORY, GITHUB_SHA and,
@@ -39,6 +42,14 @@ export const TAGGER = {
   name: "github-actions[bot]",
   email: "41898282+github-actions[bot]@users.noreply.github.com",
 };
+
+/**
+ * The one package whose release may carry the "Latest" label, which GitHub
+ * shows on the repository's front page: the scaffolder, where a newcomer
+ * starts. GitHub gives the label to every release that does not say otherwise,
+ * so it used to land on whichever package was released last.
+ */
+export const LATEST_PACKAGE = "create-avalanche-app";
 
 /**
  * The CHANGELOG.md entry for `version`: the text between its heading and the
@@ -84,8 +95,9 @@ export function parseReleased(text) {
 }
 
 /**
- * What to tag: `[{ tag, name, version, prerelease, body }]` in package order.
- * `body` is the release notes, or null when the package has no CHANGELOG.md.
+ * What to tag: `[{ tag, name, version, prerelease, latest, body }]` in package
+ * order. `latest` says whether the release takes the "Latest" label, and `body`
+ * is the release notes, or null when the package has no CHANGELOG.md.
  */
 export function releasePlan(released, packages) {
   const byTag = new Map(packages.map((pkg) => [`${pkg.name}@${pkg.version}`, pkg]));
@@ -101,6 +113,7 @@ export function releasePlan(released, packages) {
     .filter((pkg) => released.includes(`${pkg.name}@${pkg.version}`))
     .map((pkg) => {
       const tag = `${pkg.name}@${pkg.version}`;
+      const prerelease = pkg.version.includes("-");
       const file = join(pkg.dir, "CHANGELOG.md");
       let body = null;
       if (existsSync(file)) {
@@ -111,7 +124,8 @@ export function releasePlan(released, packages) {
         tag,
         name: pkg.name,
         version: pkg.version,
-        prerelease: pkg.version.includes("-"),
+        prerelease,
+        latest: pkg.name === LATEST_PACKAGE && !prerelease,
         body,
       };
     });
@@ -162,7 +176,7 @@ export function githubApi(options) {
 export async function tagAndRelease({ plan, api, sha, now = () => new Date(), log = console.log }) {
   if (!/^[0-9a-f]{40}$/.test(sha ?? "")) throw new Error(`GITHUB_SHA is not a commit: ${sha}`);
   const done = [];
-  for (const { tag, prerelease, body } of plan) {
+  for (const { tag, prerelease, latest, body } of plan) {
     const ref = await api.getTagRef(tag);
     if (ref) {
       const target =
@@ -190,7 +204,9 @@ export async function tagAndRelease({ plan, api, sha, now = () => new Date(), lo
     } else if (await api.getRelease(tag)) {
       log(`release ${tag}: already exists`);
     } else {
-      await api.createRelease({ tag_name: tag, name: tag, body, prerelease });
+      // The API takes `make_latest` as a string, and reads a missing one as "true".
+      const make_latest = latest ? "true" : "false";
+      await api.createRelease({ tag_name: tag, name: tag, body, prerelease, make_latest });
       log(`release ${tag}: created`);
       done.push(`release ${tag}`);
     }

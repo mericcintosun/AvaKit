@@ -187,6 +187,14 @@ describe("isMainnet (A9)", () => {
     expect(isMainnet(stringFlag)).toBe(true);
   });
 
+  // An id read from an environment variable or a JSON file can be a string, and
+  // TypeScript does not always say so (Vite types its env values as `any`).
+  it.each(["43114", "0xa86a", 43114n])("recognizes a known mainnet id given as %o", (value) => {
+    const id = value as unknown as number;
+    expect(isMainnet({ ...fuji, id })).toBe(true);
+    expect(() => defineChain({ ...base, id, testnet: true })).toThrow(/known mainnet/);
+  });
+
   it("refuses to define a known mainnet id as a testnet", () => {
     expect(() => defineChain({ ...base, id: 43114, testnet: true })).toThrow(/known mainnet/);
   });

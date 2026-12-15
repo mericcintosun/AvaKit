@@ -67,7 +67,16 @@ export const KNOWN_MAINNET_CHAIN_IDS: ReadonlySet<number> = new Set([43114]);
  * skip the mainnet confirmation and let a burner wallet in.
  */
 export function isMainnet(chain: AvaChain): boolean {
-  return chain.testnet !== true || KNOWN_MAINNET_CHAIN_IDS.has(chain.id);
+  return chain.testnet !== true || isKnownMainnet(chain.id);
+}
+
+/**
+ * Whether `id` is a known mainnet's. Compared as a number, because an id read
+ * from an environment variable or a JSON file can arrive as a string ("43114")
+ * despite its type, and the set would not find that.
+ */
+function isKnownMainnet(id: number): boolean {
+  return KNOWN_MAINNET_CHAIN_IDS.has(Number(id));
 }
 
 function assertHttpUrl(value: string | undefined, field: string): void {
@@ -129,7 +138,7 @@ export function defineChain(config: AvaChain): AvaChain {
   assertRpcUrls(config.rpcUrls);
   assertHttpUrl(config.explorerUrl, "explorerUrl");
   assertHttpUrl(config.faucetUrl, "faucetUrl");
-  if (config.testnet && KNOWN_MAINNET_CHAIN_IDS.has(config.id)) {
+  if (config.testnet && isKnownMainnet(config.id)) {
     throw new Error(`Chain id ${config.id} is a known mainnet and cannot be marked testnet.`);
   }
   return config;

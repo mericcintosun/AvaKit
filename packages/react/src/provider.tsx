@@ -49,7 +49,8 @@ function missingTestnetFlagHint(chain: AvaChain): string {
 function burnerOnMainnetError(chain: AvaChain): Error {
   return new WalletConnectionError(
     `${missingTestnetFlagHint(chain)}The temporary (burner) wallet is testnet-only and cannot ` +
-      `be used on ${chain.name}. Connect a real wallet (injected / social) to use mainnet.`,
+      `be used on ${chain.name} (chain ${chain.id}). Connect a real wallet (injected / social) ` +
+      "to use mainnet.",
   );
 }
 

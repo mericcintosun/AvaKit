@@ -121,9 +121,38 @@ describe("burnerAdapter", () => {
     expect(seen).toEqual([numberToHex(otherTestnet.id)]);
   });
 
+  it("announces the chain it is on to every listener, whatever one does to the definition", async () => {
+    const definition = { ...otherTestnet };
+    const adapter = burnerAdapter({ privateKey: TEST_KEY, persist: false, chain: fuji });
+    const { provider } = await adapter.connect();
+    const heard: unknown[] = [];
+    (provider as EIP1193Provider).on("chainChanged", () => Object.assign(definition, fuji));
+    (provider as EIP1193Provider).on("chainChanged", (id) => heard.push(id));
+
+    await adapter.switchChain?.(definition);
+
+    expect(heard).toEqual([numberToHex(otherTestnet.id)]);
+    expect(await provider.request({ method: "eth_chainId" })).toBe(numberToHex(otherTestnet.id));
+  });
+
   it("refuses to connect on mainnet (testnet-only key)", async () => {
     const adapter = burnerAdapter({ privateKey: TEST_KEY, persist: false, chain: cChain });
     await expect(adapter.connect()).rejects.toThrow(/testnet-only/);
+  });
+
+  // `{ ...fuji }` brings `testnet: true` along, and an id from the environment is
+  // a string.
+  it("refuses C-Chain when its id is a string and the definition says testnet: true", async () => {
+    const chain = { ...fuji, id: "43114" as unknown as number, rpcUrl: cChain.rpcUrl };
+    const adapter = burnerAdapter({ privateKey: TEST_KEY, persist: false, chain });
+    // The name is still Fuji's, so the refusal has to name the id as well.
+    await expect(adapter.connect()).rejects.toThrow(
+      "The temporary (burner) wallet is testnet-only and cannot connect on Avalanche Fuji " +
+        "(chain 43114). Connect a real wallet (injected / social) to use mainnet.",
+    );
+    await expect(adapter.switchChain?.(chain)).rejects.toThrow(
+      /testnet-only and cannot switch to Avalanche Fuji \(chain 43114\)/,
+    );
   });
 
   it("refuses to switch to mainnet", async () => {
@@ -456,6 +485,21 @@ describe("burnerAdapter", () => {
       await ensureChain(provider, moved);
 
       await expect(send()).rejects.toThrow(/reports chain 43114, which is a mainnet/);
+      expect(count(calls, "eth_chainId")).toBe(2);
+      expect(count(calls, "eth_sendRawTransaction")).toBe(1);
+    });
+
+    it("asks again when another chain id keeps the RPC URL", async () => {
+      const renumbered = defineChain({ ...fuji, id: otherTestnet.id, name: "Renumbered L1" });
+      const calls = stubRpc(node(() => numberToHex(fuji.id)));
+      const { provider, send } = await connectOn(fuji);
+      await send();
+
+      await ensureChain(provider, renumbered);
+
+      await expect(send()).rejects.toThrow(
+        /Renumbered L1 is defined as chain 43113001, but .* reports chain 43113\./,
+      );
       expect(count(calls, "eth_chainId")).toBe(2);
       expect(count(calls, "eth_sendRawTransaction")).toBe(1);
     });
