@@ -11,7 +11,8 @@ Bridge an ERC-20 between two Avalanche L1s with **Interchain Token Transfer (ICT
 > Requires a Unix-like shell (macOS, Linux, or **WSL2** on Windows): `npm run bridge` runs bash +
 > avalanche-cli. The pure-Fuji templates work on native Windows; this one needs WSL.
 
-The commands are written for npm; pnpm, yarn and bun work as well.
+The commands are written for npm; pnpm and bun work as well, and Yarn if you chose it when you
+created the app.
 
 ```bash
 # 1. spin up two L1s + a relayer + the full ICTT bridge (needs avalanche-cli)

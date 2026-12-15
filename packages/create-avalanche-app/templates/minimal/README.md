@@ -4,7 +4,8 @@ An Avalanche dapp scaffolded with [AvaKit](https://github.com/mericcintosun/AvaK
 
 ## Getting started
 
-The commands are written for npm; pnpm, yarn and bun work as well.
+The commands are written for npm; pnpm and bun work as well, and Yarn if you chose it when you
+created the app.
 
 ```bash
 # 1. (social login, optional) add your own Web3Auth client ID

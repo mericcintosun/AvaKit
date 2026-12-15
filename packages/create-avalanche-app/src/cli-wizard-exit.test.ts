@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INTERRUPTED_EXIT_CODE, run, type WizardProgress, wizardExit } from "./cli.js";
+import { canFakeBin, FAKE_BIN_TIMEOUT_MS, fakeBin } from "./testing/fake-bin.js";
 import type { WizardProps, WizardResult } from "./ui/wizard.js";
 
 /**
@@ -80,7 +81,7 @@ describe("the interactive run's exit code", () => {
     rmSync(configDir, { recursive: true, force: true });
   });
 
-  async function invoke(argv: string[] = []) {
+  async function invoke(argv: string[] = [], env: NodeJS.ProcessEnv = {}) {
     let stdout = "";
     let stderr = "";
     const code = await run({
@@ -90,6 +91,7 @@ describe("the interactive run's exit code", () => {
         AVAKIT_TELEMETRY_DISABLED: "1",
         AVAKIT_TELEMETRY_URL: "http://127.0.0.1:9/e",
         AVAKIT_CONFIG_DIR: configDir,
+        ...env,
       },
       stdout: { write: (text) => (stdout += text) },
       stderr: { write: (text) => (stderr += text) },
@@ -133,6 +135,33 @@ describe("the interactive run's exit code", () => {
     expect(result.stdout).toContain("\nNothing was created.\n");
     expect(result.stderr).toBe("");
   });
+
+  it.skipIf(!canFakeBin)(
+    "installs and starts a Yarn app without what the Yarn that launched it left behind",
+    { timeout: FAKE_BIN_TIMEOUT_MS },
+    async () => {
+      const bin = fakeBin(["yarn"]);
+      try {
+        runWizard.mockImplementation(async (props) => {
+          const answers = { ...ANSWERS, pm: "yarn" };
+          await props.scaffold(answers);
+          expect((await props.install?.(answers))?.ok).toBe(true);
+          expect(bin.lastEnv()).toMatchObject({ YARN_ENABLE_IMMUTABLE_INSTALLS: "false" });
+          return { outcome: "created", start: props.startCommand(answers, true) };
+        });
+
+        // As `yarn create` starts the CLI: with its own module resolver in NODE_OPTIONS.
+        const env = bin.env({}, { CI: "true", NODE_OPTIONS: "--require /tmp/dlx-1/.pnp.cjs" });
+        expect((await invoke([], env)).code).toBe(0);
+        const calls = bin.calls().map((call) => call.split(" @ ")[0]);
+        expect(calls).toEqual(["yarn install", "yarn run dev"]);
+        expect(bin.lastEnv()).not.toHaveProperty("NODE_OPTIONS");
+        expect(existsSync(path.join(cwd, "app", ".yarnrc.yml"))).toBe(true);
+      } finally {
+        bin.cleanup();
+      }
+    },
+  );
 
   it("exits 0 for a finished scaffold whose dev-server offer was turned down", async () => {
     runWizard.mockImplementation(async (props) => {

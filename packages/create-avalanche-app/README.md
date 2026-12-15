@@ -162,5 +162,19 @@ Full details: [avakit.dev/docs/telemetry](https://avakit.dev/docs/telemetry).
 - Each template ships a `pnpm-workspace.yaml` that pre-approves native builds (e.g. `sharp`) and
   exempts `@avakit/*` from pnpm's supply-chain age gate, so `pnpm install` is clean out of the box.
   Other package managers ignore that file.
+- **Yarn.** From 0.5.1, `yarn create avalanche-app` and the apps work with Yarn 1, 3 and 4 (not with
+  Yarn 2, which cannot install TypeScript 6). An app made for Yarn gets two settings files that the
+  others do not. `.yarnrc.yml` makes Yarn 3 and newer create a `node_modules` folder: by default they
+  do not, and Turbopack, which builds the app, cannot find Next.js without one. `.yarnrc` stops Yarn 1
+  from refusing a package that asks for a newer Node.js than yours, which npm only warns about. Inside
+  another project's folder the app also gets a `yarn.lock` of its own, which keeps the two apart;
+  delete it if the app is to be a workspace of a Yarn monorepo.
+
+  To switch an app to Yarn later, or to repair one created with 0.5.0 or older, add a `.yarnrc.yml`
+  with the line `nodeLinker: node-modules` (Yarn 3 or newer) or a `.yarnrc` with the line
+  `ignore-engines true` (Yarn 1), and run `yarn install` again.
+
+  Yarn 4.15 and newer refuse a version published less than a day ago, so on the day of an AvaKit
+  release they still run the release before it.
 
 MIT © AvaKit contributors

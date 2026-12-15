@@ -35,7 +35,8 @@ export default function CliDocs() {
         <li>
           A package manager. The CLI installs the dependencies with the one you launched it with (
           <C>npm create</C>, <C>pnpm create</C>, <C>yarn create</C> or <C>bun create</C>), or with
-          the one you name with <C>--pm</C>.
+          the one you name with <C>--pm</C>. Yarn 1, 3 and 4 work from <C>create-avalanche-app</C>{" "}
+          0.5.1; with 0.5.0 and earlier, use another package manager.
         </li>
       </UL>
 

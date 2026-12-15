@@ -47,8 +47,9 @@ process.exit(7);
  * The script is given a work directory inside the fake repo unless
  * `ownWorkdir` is set, in which case it creates a temporary one itself. `env`
  * is merged over the caller's environment; `undefined` removes a variable.
+ * `expectScaffold: false` is for a run that must stop before the scaffolder.
  */
-function smoke(t, { ownWorkdir = false, env = {} } = {}) {
+function smoke(t, { ownWorkdir = false, env = {}, expectScaffold = true } = {}) {
   const repo = mkdtempSync(join(tmpdir(), "avakit-smoke-test-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
 
@@ -69,6 +70,7 @@ function smoke(t, { ownWorkdir = false, env = {} } = {}) {
     // Belt and braces: the stub sends nothing, but should this test ever be
     // pointed at the real CLI, its events must have nowhere to go.
     AVAKIT_TELEMETRY_URL: "http://127.0.0.1:9/e",
+    SMOKE_PM: undefined,
     ...env,
   };
   for (const [name, value] of Object.entries(childEnv)) {
@@ -80,6 +82,10 @@ function smoke(t, { ownWorkdir = false, env = {} } = {}) {
     [join(repo, "scripts", "smoke-template.sh"), "minimal", ...(workdir ? [workdir] : [])],
     { env: childEnv, encoding: "utf8" },
   );
+  if (!expectScaffold) {
+    assert.ok(!existsSync(record), "the stub CLI ran");
+    return { ...result, workdir, seen: null };
+  }
   assert.ok(existsSync(record), `the stub CLI never ran:\n${result.stdout}${result.stderr}`);
   return { ...result, workdir, seen: JSON.parse(readFileSync(record, "utf8")) };
 }
@@ -90,8 +96,20 @@ test("the scaffolder runs with telemetry off when the caller left it on", { skip
   });
 
   assert.equal(seen.telemetryDisabled, "1");
-  assert.deepEqual(seen.args, ["smoke-minimal", "--template", "minimal", "--yes", "--no-install"]);
+  assert.deepEqual(
+    seen.args,
+    "smoke-minimal --template minimal --pm pnpm --yes --no-install".split(" "),
+  );
   assert.equal(status, 7, "the script passes the CLI's failure on");
+});
+
+test("SMOKE_PM=yarn scaffolds an app for Yarn, and any other name stops the run", { skip }, (t) => {
+  const { seen } = smoke(t, { env: { SMOKE_PM: "yarn" } });
+  assert.equal(seen.args[seen.args.indexOf("--pm") + 1], "yarn");
+
+  const { status, stderr } = smoke(t, { env: { SMOKE_PM: "yran" }, expectScaffold: false });
+  assert.equal(status, 1);
+  assert.match(stderr, /SMOKE_PM is "yran"/);
 });
 
 test("a caller cannot switch telemetry back on", { skip }, (t) => {

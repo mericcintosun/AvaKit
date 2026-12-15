@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -346,6 +347,95 @@ describe("scaffoldApp output", () => {
       await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
       const npmrc = readFileSync(path.join(target, ".npmrc"), "utf8");
       expect(npmrc, template.id).toMatch(/^legacy-peer-deps=true$/m);
+    }
+  });
+
+  it("gives an app the settings each Yarn needs, and no others, when it is made for Yarn", async () => {
+    // "No others", because a Yarn that does not know a setting in .yarnrc.yml stops at
+    // every command: npmPreapprovedPackages, for one, breaks every Yarn before 4.10.
+    const target = path.join(dir, "yarn-app");
+    const { files } = await scaffoldApp({
+      projectName: "app",
+      targetDir: target,
+      template: "minimal",
+      packageManager: "yarn",
+    });
+    const settings = (file: string) =>
+      readFileSync(path.join(target, file), "utf8")
+        .split("\n")
+        .filter((line) => line.trim() !== "" && !line.startsWith("#"));
+    expect(settings(".yarnrc.yml")).toEqual(["nodeLinker: node-modules"]);
+    expect(settings(".yarnrc")).toEqual(["ignore-engines true"]);
+    expect(files).toEqual(expect.arrayContaining([".yarnrc.yml", ".yarnrc"]));
+    expect(existsSync(path.join(target, "yarn.lock"))).toBe(false);
+  });
+
+  it("makes a Yarn app its own project when it is created inside another one", async () => {
+    for (const above of ["package.json", "yarn.lock"]) {
+      const outer = path.join(dir, `outer-${above}`);
+      mkdirSync(path.join(outer, "apps"), { recursive: true });
+      writeFileSync(path.join(outer, above), above === "package.json" ? "{}" : "");
+      const target = path.join(outer, "apps", "app");
+      const { files } = await scaffoldApp({
+        projectName: "app",
+        targetDir: target,
+        template: "minimal",
+        packageManager: "yarn",
+      });
+      expect(readFileSync(path.join(target, "yarn.lock"), "utf8"), above).toBe("");
+      expect(files, above).toContain("yarn.lock");
+    }
+  });
+
+  it("writes nothing for Yarn into an app made for another package manager", async () => {
+    // Hosts pick the package manager by these files: Railway's builder takes a
+    // .yarnrc.yml for Yarn even next to a package-lock.json.
+    writeFileSync(path.join(dir, "package.json"), "{}");
+    for (const packageManager of [undefined, "npm", "pnpm", "bun"] as const) {
+      const target = path.join(dir, `${packageManager}-app`);
+      const { files } = await scaffoldApp({
+        projectName: "app",
+        targetDir: target,
+        template: "minimal",
+        ...(packageManager ? { packageManager } : {}),
+      });
+      expect(files.filter((file) => /yarn/i.test(file))).toEqual([]);
+      for (const file of [".yarnrc.yml", ".yarnrc", "yarn.lock"]) {
+        expect(existsSync(path.join(target, file)), `${packageManager} ${file}`).toBe(false);
+      }
+    }
+  });
+
+  it("keeps what Yarn leaves in the app out of git, but not what belongs in it", async () => {
+    for (const template of listTemplates()) {
+      const target = path.join(dir, `${template.id}-git`);
+      await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
+      const ignored = (file: string) => {
+        // --no-index: judged by the rules alone, whether or not the file exists.
+        const git = spawnSync("git", ["check-ignore", "--no-index", "--quiet", file], {
+          cwd: target,
+        });
+        return git.status;
+      };
+      expect(spawnSync("git", ["init", "--quiet"], { cwd: target }).status).toBe(0);
+      for (const file of [
+        ".yarn/install-state.gz",
+        ".yarn/cache/next-npm-16.zip",
+        ".yarn/unplugged/sharp/package.json",
+        ".pnp.cjs",
+        ".pnp.loader.mjs",
+      ]) {
+        expect(ignored(file), `${template.id} ${file}`).toBe(0);
+      }
+      for (const file of [
+        "yarn.lock",
+        ".yarnrc",
+        ".yarnrc.yml",
+        ".yarn/releases/yarn-4.19.0.cjs",
+        ".yarn/patches/next.patch",
+      ]) {
+        expect(ignored(file), `${template.id} ${file}`).toBe(1);
+      }
     }
   });
 
