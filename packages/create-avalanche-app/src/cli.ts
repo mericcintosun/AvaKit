@@ -31,6 +31,7 @@ import {
 } from "./pm.js";
 import { TELEMETRY_DOCS_URL, Telemetry } from "./telemetry.js";
 import type { WizardResult } from "./ui/wizard.js";
+import { firstInstallEnv, withoutPnpHook } from "./yarn.js";
 
 // The CLI's own version — read from package.json at runtime (single source of
 // truth, can never drift). dist/index.js ships next to package.json.
@@ -278,7 +279,7 @@ async function main(ctx: CliContext): Promise<number> {
   // The package manager the user launched us with (`npm create`, `pnpm create`,
   // `yarn create`, `bun create`) is one they certainly have, so it is the default.
   const detectedPm = detectPackageManager(ctx.env.npm_config_user_agent);
-  const runOptions = { env: ctx.env, platform: ctx.platform };
+  const runOptions = { env: withoutPnpHook(ctx.env), platform: ctx.platform };
 
   // The rich Ink UI needs a real terminal; anything else (CI, pipes, --yes) gets
   // a plain, scriptable run.
@@ -321,6 +322,7 @@ async function main(ctx: CliContext): Promise<number> {
         template: r.template,
         chain: r.chain,
         local: opts.local,
+        packageManager: r.pm,
       });
     } catch (error) {
       telemetry.record({ ...choices, ok: false, errorKind: "scaffold-failed" });
@@ -330,7 +332,11 @@ async function main(ctx: CliContext): Promise<number> {
     telemetry.record({ ...choices, ok: true });
 
     const install = opts.install
-      ? runPackageManager(r.pm, ["install"], { cwd: targetDir, ...runOptions })
+      ? runPackageManager(r.pm, ["install"], {
+          cwd: targetDir,
+          ...runOptions,
+          env: firstInstallEnv(r.pm, runOptions.env),
+        })
       : null;
 
     if (install && !install.ok) {
@@ -413,6 +419,7 @@ async function main(ctx: CliContext): Promise<number> {
           template: a.template,
           chain: a.chain as ChainId,
           local: opts.local,
+          packageManager: pmOf(a.pm),
         });
         progress.scaffolded = true;
         telemetry.record({ ...choices, ok: true });
@@ -424,9 +431,11 @@ async function main(ctx: CliContext): Promise<number> {
     },
     install: opts.install
       ? async (a) => {
-          const install = await runPackageManagerQuietly(pmOf(a.pm), ["install"], {
+          const pm = pmOf(a.pm);
+          const install = await runPackageManagerQuietly(pm, ["install"], {
             cwd: path.resolve(cwd, a.projectName),
             ...runOptions,
+            env: firstInstallEnv(pm, runOptions.env),
           });
           progress.installed = install.ok;
           return install;

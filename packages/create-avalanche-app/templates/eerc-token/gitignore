@@ -8,3 +8,11 @@ next-env.d.ts
 !.env.example
 .DS_Store
 *.log
+
+# Yarn 2 or newer
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions

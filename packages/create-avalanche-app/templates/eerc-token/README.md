@@ -4,7 +4,8 @@ An Avalanche **confidential token** dapp scaffolded with [AvaKit](https://github
 
 ## Getting started
 
-The commands are written for npm; pnpm, yarn and bun work as well.
+The commands are written for npm; pnpm and bun work as well, and Yarn if you chose it when you
+created the app.
 
 ```bash
 # 1. (social login, optional) add a free Web3Auth client ID

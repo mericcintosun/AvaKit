@@ -218,6 +218,67 @@ jobs:
       - name: Scaffold + typecheck + build "${{ matrix.template }}"
         run: bash scripts/smoke-template.sh "${{ matrix.template }}" "$RUNNER_TEMP/smoke"
 
+  # The same scaffold, install, typecheck and build with Yarn, which the matrix
+  # above never runs. Two things stopped scaffolded apps with it, unnoticed here:
+  #   - Yarn 3 and newer install without a node_modules folder unless the app's
+  #     .yarnrc.yml asks for one, and Turbopack, which builds the app, cannot find
+  #     Next.js without it;
+  #   - Yarn 1 stops at a package that asks for a newer Node.js, where the other
+  #     package managers only warn, unless the app's .yarnrc says otherwise. A
+  #     Web3Auth release of 2026-12-03 brought such packages in. Hence the oldest
+  #     Node.js line AvaKit supports, not the newest.
+  # Both legs run the newest release of their line, as a user who installs Yarn
+  # today does, so a new Yarn that breaks the app fails the next CI run, even one
+  # that did not cause it.
+  smoke-yarn:
+    name: Smoke · nft-mint with Yarn ${{ matrix.yarn }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - yarn: 1
+            package: yarn@1
+          - yarn: 4
+            package: "@yarnpkg/cli-dist@4"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @avakit/* and the scaffolder
+        run: pnpm --filter "@avakit/core" --filter "@avakit/react" --filter create-avalanche-app build
+
+      # After the repo's own steps, so that nothing but the smoke run sees it.
+      - name: Install Yarn ${{ matrix.yarn }}
+        run: npm install --global "${{ matrix.package }}"
+
+      - name: Scaffold + typecheck + build with Yarn ${{ matrix.yarn }}
+        env:
+          SMOKE_PM: yarn
+          # Not YARN_…: Yarn reads every variable with that prefix as a setting.
+          EXPECTED: ${{ matrix.yarn }}
+        run: |
+          case "$(yarn --version)" in
+            "$EXPECTED".*) ;;
+            *) echo "::error::expected Yarn $EXPECTED, found $(yarn --version)"; exit 1 ;;
+          esac
+          bash scripts/smoke-template.sh nft-mint "$RUNNER_TEMP/smoke"
+
   # Install @avakit/mcp the way a user's machine does and drive the installed
   # server. The package's own tests run against the source; this is the only
   # check of the tarball. It packs create-avalanche-app and @avakit/mcp, installs
@@ -362,6 +423,7 @@ jobs:
       - audit
       - dependency-review
       - smoke-templates
+      - smoke-yarn
       - smoke-mcp
       - contracts
       - services

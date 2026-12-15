@@ -23,6 +23,9 @@
 # token-bridge) are only scaffold+typecheck+build tested here; their devnet/L1
 # scripts are not exercised (no avalanche-cli in CI).
 #
+# The app is installed and built with pnpm, or with the `yarn` on PATH when
+# SMOKE_PM=yarn is set (Yarn 1, 3 or 4: what each needs, the app brings along).
+#
 # Usage: scripts/smoke-template.sh <template-id> [workdir]
 #
 # Without a workdir the app is built in a temporary directory that is removed when
@@ -40,11 +43,19 @@ set -euo pipefail
 export AVAKIT_TELEMETRY_DISABLED=1
 
 TEMPLATE="${1:?usage: smoke-template.sh <template-id> [workdir]}"
+PM="${SMOKE_PM:-pnpm}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 CLI="$REPO/packages/create-avalanche-app/dist/index.js"
 BUILD_HINT='pnpm --filter "@avakit/core" --filter "@avakit/react" --filter create-avalanche-app build'
 
 # Check everything the run needs before scaffolding anything.
+case "$PM" in
+  pnpm | yarn) ;;
+  *)
+    echo "✖ SMOKE_PM is \"$PM\" — it can be pnpm (the default) or yarn" >&2
+    exit 1
+    ;;
+esac
 if [ ! -f "$CLI" ]; then
   echo "✖ $CLI not found — run: $BUILD_HINT" >&2
   exit 1
@@ -91,7 +102,7 @@ APP_DIR="$WORKDIR/$APP_NAME"
 rm -rf "$APP_DIR"
 
 echo "▸ [$TEMPLATE] scaffolding into $APP_DIR"
-( cd "$WORKDIR" && node "$CLI" "$APP_NAME" --template "$TEMPLATE" --yes --no-install )
+( cd "$WORKDIR" && node "$CLI" "$APP_NAME" --template "$TEMPLATE" --pm "$PM" --yes --no-install )
 
 cd "$APP_DIR"
 
@@ -99,34 +110,58 @@ if [ "${SMOKE_USE_NPM:-0}" = "1" ]; then
   echo "▸ [$TEMPLATE] resolving @avakit/* from npm (published pin)"
 else
   echo "▸ [$TEMPLATE] packing local @avakit/* and pinning the app to them"
-  PACK_DIR="$WORKDIR/.avakit-pack"
-  rm -rf "$PACK_DIR"
-  mkdir -p "$PACK_DIR"
+  # A new folder for every run: Yarn 1 and 3 cache a tarball by its path, and
+  # would install the one an earlier run left in this workdir.
+  rm -rf "$WORKDIR"/.avakit-pack.*
+  PACK_DIR="$(mktemp -d "$WORKDIR/.avakit-pack.XXXXXX")"
   for pkg in core react; do
     ( cd "$REPO/packages/$pkg" && pnpm pack --pack-destination "$PACK_DIR" >/dev/null )
   done
   CORE_TGZ="$(ls "$PACK_DIR"/avakit-core-*.tgz | head -1)"
   REACT_TGZ="$(ls "$PACK_DIR"/avakit-react-*.tgz | head -1)"
   # Override every @avakit/* resolution (the app's own deps *and* react's pinned
-  # dependency on core) to the freshly packed tarballs. pnpm 10 reads `overrides`
-  # from pnpm-workspace.yaml only — the package.json "pnpm" field is ignored.
-  touch pnpm-workspace.yaml
-  {
-    echo ""
-    echo "# Injected by scripts/smoke-template.sh: test against this repo's build."
-    echo "overrides:"
-    echo "  '@avakit/core': 'file:$CORE_TGZ'"
-    echo "  '@avakit/react': 'file:$REACT_TGZ'"
-  } >> pnpm-workspace.yaml
+  # dependency on core) to the freshly packed tarballs.
+  if [ "$PM" = "yarn" ]; then
+    # `resolutions` covers react's dependency on core. The app's own two are
+    # pointed at the tarballs as well, because Yarn 1 looks those up on npm first
+    # and stops when the version it is about to release is not there yet.
+    node -e '
+      const { readFileSync, writeFileSync } = require("node:fs");
+      const [core, react] = process.argv.slice(1);
+      const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+      const local = { "@avakit/core": `file:${core}`, "@avakit/react": `file:${react}` };
+      Object.assign(pkg.dependencies, local);
+      pkg.resolutions = local;
+      writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
+    ' "$CORE_TGZ" "$REACT_TGZ"
+  else
+    # pnpm 10 reads `overrides` from pnpm-workspace.yaml only — the package.json
+    # "pnpm" field is ignored.
+    touch pnpm-workspace.yaml
+    {
+      echo ""
+      echo "# Injected by scripts/smoke-template.sh: test against this repo's build."
+      echo "overrides:"
+      echo "  '@avakit/core': 'file:$CORE_TGZ'"
+      echo "  '@avakit/react': 'file:$REACT_TGZ'"
+    } >> pnpm-workspace.yaml
+  fi
 fi
 
-echo "▸ [$TEMPLATE] pnpm install"
-pnpm install
+if [ "$PM" = "yarn" ]; then
+  echo "▸ [$TEMPLATE] yarn install (Yarn $(yarn --version), Node.js $(node --version))"
+  # As the scaffolder does for an app's first install: see firstInstallEnv in
+  # packages/create-avalanche-app/src/pm.ts.
+  YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install
+else
+  echo "▸ [$TEMPLATE] pnpm install"
+  pnpm install
+fi
 
 echo "▸ [$TEMPLATE] typecheck"
-pnpm run typecheck
+"$PM" run typecheck
 
 echo "▸ [$TEMPLATE] build"
-pnpm run build
+"$PM" run build
 
-echo "✓ [$TEMPLATE] OK"
+echo "✓ [$TEMPLATE] OK ($PM)"

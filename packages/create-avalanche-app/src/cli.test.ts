@@ -391,6 +391,34 @@ describe.skipIf(!canFakeBin)(
       ]);
     });
 
+    it("gives a Yarn app Yarn's files and lets its first install write the lockfile", async () => {
+      // Inside another project, where Yarn also needs the app to have a lockfile.
+      writeFileSync(path.join(cwd, "package.json"), "{}");
+      const yarn = await invoke(["app", "--yes", "--pm", "yarn"], bin.env({}, { CI: "true" }));
+      expect(yarn.code).toBe(0);
+      expect(bin.calls()).toEqual([`yarn install @ ${appDir()}`]);
+      expect(bin.lastEnv()).toMatchObject({ CI: "true", YARN_ENABLE_IMMUTABLE_INSTALLS: "false" });
+      for (const file of [".yarnrc.yml", ".yarnrc", "yarn.lock"]) {
+        expect(existsSync(path.join(cwd, "app", file)), file).toBe(true);
+      }
+
+      // They are there for the user's own install as well.
+      await invoke(["later", "--yes", "--pm", "yarn", "--no-install"], bin.env());
+      expect(existsSync(path.join(cwd, "later", ".yarnrc.yml"))).toBe(true);
+
+      const pnpm = await invoke(["other", "--yes", "--pm", "pnpm"], bin.env({}, { CI: "true" }));
+      expect(pnpm.code).toBe(0);
+      expect(existsSync(path.join(cwd, "other", ".yarnrc.yml"))).toBe(false);
+      expect(bin.lastEnv()).not.toHaveProperty("YARN_ENABLE_IMMUTABLE_INSTALLS");
+    });
+
+    it("keeps the Plug'n'Play hook of `yarn create` out of the commands it starts", async () => {
+      const hook = "--require /tmp/dlx-1/.pnp.cjs";
+      const env = bin.env({}, { NODE_OPTIONS: `--max-old-space-size=4096 ${hook}` });
+      await invoke(["app", "--yes", "--pm", "npm"], env);
+      expect(bin.lastEnv()).toMatchObject({ NODE_OPTIONS: "--max-old-space-size=4096" });
+    });
+
     it("falls back to npm when it cannot tell which manager launched it", async () => {
       const result = await invoke(["app", "--yes"], bin.env());
       expect(result.code).toBe(0);

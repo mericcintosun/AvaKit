@@ -38,7 +38,7 @@ pnpm --filter @avakit/web dev      # run the avakit.dev site locally
 
 Before opening a PR, make sure `pnpm lint`, `pnpm typecheck`, `pnpm build`, and `pnpm test` all pass. That is the main CI job (`.github/workflows/ci.yml`), run on Node 22 and 24. CI also runs:
 
-- the [template smoke test](#template-smoke-test) for all eight templates;
+- the [template smoke test](#template-smoke-test) for all eight templates with pnpm, and for `nft-mint` with Yarn 1 and Yarn 4;
 - the [MCP install smoke test](#mcp-install-smoke-test);
 - the [contract tests and the artifact check](#contracts-and-bytecode-artifacts);
 - the tests of the two Workers under `services/`, which are standalone npm projects outside the pnpm workspace: `cd services/faucet && npm ci && npm test` (likewise `services/telemetry`; Node 22.15 or newer);
@@ -75,7 +75,7 @@ The templates are standalone apps, not workspace members, and Dependabot does no
 
 ## Template smoke test
 
-A template smoke test scaffolds one template into a throwaway directory with the locally built scaffolder and verifies that the app installs, type-checks, and production-builds. It installs with pnpm; the [end-to-end run](#end-to-end-run-on-fuji) is the one that uses npm. Build `@avakit/core`, `@avakit/react` and the scaffolder first (the script needs all three), then run it with a template id:
+A template smoke test scaffolds one template into a throwaway directory with the locally built scaffolder and verifies that the app installs, type-checks, and production-builds. It installs with pnpm, or with Yarn (below); the [end-to-end run](#end-to-end-run-on-fuji) is the one that uses npm. Build `@avakit/core`, `@avakit/react` and the scaffolder first (the script needs all three), then run it with a template id:
 
 ```bash
 pnpm --filter "@avakit/core" --filter "@avakit/react" --filter create-avalanche-app build
@@ -83,6 +83,8 @@ scripts/smoke-template.sh nft-mint
 ```
 
 Valid ids: `minimal`, `nft-mint`, `token-gated-app`, `erc20-token`, `icm-messenger`, `eerc-token`, `l1-launch`, `token-bridge`. CI runs all eight as a matrix in `.github/workflows/ci.yml`.
+
+With `SMOKE_PM=yarn` the script installs and builds the app with the `yarn` on your `PATH` instead of pnpm. Run it when you change what a template installs or what the scaffolder writes for Yarn (`src/yarn.ts`): Yarn fails on things that pnpm and npm let pass. CI does it for `nft-mint` with the newest Yarn 1 and Yarn 4, on Node.js 22.
 
 The script resolves `@avakit/*` in one of two ways:
 

@@ -270,9 +270,6 @@ importers:
 
   packages/create-avalanche-app:
     dependencies:
-      '@inkjs/ui':
-        specifier: 2.0.0
-        version: 2.0.0(ink@7.1.1(@types/react@19.3.0)(react@19.3.1))
       ink:
         specifier: 7.1.1
         version: 7.1.1(@types/react@19.3.0)(react@19.3.1)
@@ -283,6 +280,9 @@ importers:
         specifier: 19.3.1
         version: 19.3.1
     devDependencies:
+      '@inkjs/ui':
+        specifier: 2.0.0
+        version: 2.0.0(ink@7.1.1(@types/react@19.3.0)(react@19.3.1))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6

@@ -7,7 +7,9 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { PackageManager } from "./pm.js";
 import { scaffold } from "./scaffold.js";
+import { writeYarnFiles } from "./yarn.js";
 
 /** Web3Auth Modal SDK version. Added to every app — templates always wire the
  * social-login adapter (see the addDependency call below). */
@@ -176,6 +178,11 @@ export interface ScaffoldAppOptions {
   chain?: ChainId;
   /** Link @avakit/* via workspace instead of npm versions (repo dev only). */
   local?: boolean;
+  /**
+   * The package manager the app is going to be installed with, when that is
+   * known. Only `yarn` changes what is written: it needs a few files of its own.
+   */
+  packageManager?: PackageManager;
 }
 
 export interface ScaffoldAppResult {
@@ -248,6 +255,8 @@ export async function scaffoldApp(opts: ScaffoldAppOptions): Promise<ScaffoldApp
       "@web3auth/modal",
       WEB3AUTH_MODAL_VERSION,
     );
+
+    if (opts.packageManager === "yarn") files.push(...writeYarnFiles(opts.targetDir));
 
     return { targetDir: opts.targetDir, files };
   } catch (error) {

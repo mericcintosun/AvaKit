@@ -8,7 +8,8 @@ An Avalanche **cross-chain messaging** dapp scaffolded with [AvaKit](https://git
 
 ## Getting started
 
-The commands are written for npm; pnpm, yarn and bun work as well.
+The commands are written for npm; pnpm and bun work as well, and Yarn if you chose it when you
+created the app.
 
 ```bash
 # 1. start two local L1s with ICM + a relayer (writes icm.config.json)

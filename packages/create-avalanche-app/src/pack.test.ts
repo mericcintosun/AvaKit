@@ -27,6 +27,7 @@ const SHIPPED = [
   "package.json",
   "gitignore",
   "env.example",
+  "npmrc",
   "cursor/rules/avakit.mdc",
   "app/page.tsx",
   "app/out/page.tsx",
@@ -129,6 +130,7 @@ describe("the published tarball", () => {
     const restored: Record<string, string> = {
       gitignore: ".gitignore",
       "env.example": ".env.example",
+      npmrc: ".npmrc",
       "cursor/rules/avakit.mdc": ".cursor/rules/avakit.mdc",
     };
     expect(written.map((file) => file.split(path.sep).join("/")).sort()).toEqual(

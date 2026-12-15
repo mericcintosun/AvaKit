@@ -13,3 +13,11 @@ next-env.d.ts
 contracts/out/
 contracts/cache/
 contracts/broadcast/
+
+# Yarn 2 or newer
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions

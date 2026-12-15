@@ -245,7 +245,7 @@ server.registerTool(
     const projectDir = path.relative(root, targetDir).split(path.sep).join("/");
     // npm, because it is the one package manager every machine that can run
     // this server has: a client starts the server with npx, which is npm's.
-    // The apps install with pnpm, yarn and bun as well. An app linked with
+    // The apps install with pnpm and bun as well. An app linked with
     // `local` resolves workspace:* ranges, which only pnpm inside the AvaKit
     // monorepo can install.
     const [install, run] = local ? ["pnpm install", "pnpm run"] : ["npm install", "npm run"];
