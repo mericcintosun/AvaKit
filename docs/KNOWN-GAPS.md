@@ -117,7 +117,7 @@ deployed commit.
 6. **The `eerc-token` template keeps one RPC endpoint.** *Medium.* From `@avakit/core`
    0.2.3, a chain's reads and the temporary wallet move on to the chain's next RPC endpoint
    when one fails a request (no answer, a timeout, an HTTP error, a node that says it cannot
-   serve it now): PublicNode after Ava Labs' API on Fuji and C-Chain. avakit.dev uses 0.2.3,
+   serve it now): PublicNode after Ava Labs' API on Fuji and C-Chain. avakit.dev uses 0.2.4,
    and its Content-Security-Policy allows both Fuji endpoints. The `eerc-token` template's
    wagmi transport still sends to `rpcUrl` alone, so that app stops when Ava Labs' API does.
    (Core, MetaMask and social login wallets send through their own RPC by design.)
