@@ -1,5 +1,12 @@
 # @avakit/mcp
 
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies [5a9f6d7]
+  - create-avalanche-app@0.5.1
+
 ## 0.3.1
 
 ### Patch Changes
