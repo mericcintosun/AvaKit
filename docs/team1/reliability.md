@@ -4,7 +4,7 @@ How AvaKit fails, in the versions on npm today. Each row is tested in the reposi
 
 ## On npm today
 
-@avakit/core 0.2.4, @avakit/react 0.2.4, @avakit/mcp 0.3.1 and @avakit/studio 0.1.16, released on 2026-12-15, and create-avalanche-app 0.5.0, released on 2026-11-22. A new app installs the new core and react: its version ranges accept them.
+@avakit/core 0.2.4, @avakit/react 0.2.4, @avakit/mcp 0.3.2, @avakit/studio 0.1.16 and create-avalanche-app 0.5.1, all released on 2026-12-15.
 
 ### Signer
 
@@ -33,8 +33,9 @@ How AvaKit fails, in the versions on npm today. Each row is tested in the reposi
 | Failure | What happens |
 |---|---|
 | pnpm missing, or the install fails | The CLI uses the package manager that launched it, npm by default, and checks every command. A failure exits non-zero with the manual steps. Before create-avalanche-app 0.4.2 it printed "Done" and exited 0 with nothing installed. |
+| The app is made with Yarn | `yarn create avalanche-app` and the apps work with Yarn 1, 3 and 4. CI installs and builds one with the newest Yarn 1 and the newest Yarn 4 on every change. Up to create-avalanche-app 0.5.0 no test covered Yarn, and it did not work: under Yarn 3 and 4 the wizard stopped before its first question and an app did not build, and since a Web3Auth release of 2026-12-03 Yarn 1 refused to install an app on a Node.js older than 24.22. All three were found and fixed on 2026-12-15. |
 | Old Node.js | The scaffolder needs Node.js 22 or newer. On an older one it stops with one line before creating anything. Every package declares Node.js 22 or newer (the four libraries since the release of 2026-11-22), and CI checks that this is the oldest Node.js it tests on. Node.js 22, 24 and 26 are tested. |
-| First start of the MCP server | The server is published as one bundled file whose only dependency is the scaffolder. A first start installs 48 packages instead of about 150, and takes about 5 seconds instead of 34 on an empty npm cache. Claude Code waits 30 seconds. CI and the release job install the packed server on an empty cache before anything is published. |
+| First start of the MCP server | The server is published as one bundled file whose only dependency is the scaffolder. A first start installs 43 packages instead of about 150, and takes about 5 seconds instead of 34 on an empty npm cache. Claude Code waits 30 seconds. CI and the release job install the packed server on an empty cache before anything is published. |
 | Dependencies drift | Templates pin their direct dependencies, and CI fails when two templates disagree. The clean-machine run (`e2e-fuji.yml`, started by hand on 19 November, the day before its daily schedule began) caught one case: the social login SDK pulls in vitest, whose peer dependencies crashed npm 10, the npm that ships with Node.js 22. Apps now ship a one-line `.npmrc` that avoids it. The fix was released the same day, and the run is green on Node.js 22, 24 and 26. |
 | The eERC template's upstream changes | It is pinned to upstream's security fixes of 2026-08-31, so `npm run deploy:eerc` deploys verifiers that match the circuits the app proves with. At the old pin, which create-avalanche-app 0.4.3 and earlier scaffold, that script failed on a clean machine, or would have deployed verifiers that reject every real proof. CI checks the pin. |
 | A template needs Avalanche CLI | `icm-messenger`, `l1-launch` and `token-bridge` are marked experimental. The wizard, a non-interactive run, `--help` and the MCP server's `list_templates` say so. Studio labels its Avalanche CLI views the same way. |

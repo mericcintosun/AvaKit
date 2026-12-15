@@ -203,7 +203,12 @@ of 2026-11-22 went through the whole flow below: the `version` job opened the ve
   deploy has been approved and has finished. Its `cloudflare-workers` environment holds
   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without either, the deploy stops at
   its credential check and names the missing secret.
-- **The website.** `apps/web` is private and is not published to npm.
+- **The website.** `apps/web` is private and is not published to npm. It installs
+  `@avakit/core` and `@avakit/react` from npm, so after a release of either, move their
+  ranges in `apps/web/package.json` (and the lockfile) to the new versions.
+- **The page that says what is on npm.** `docs/team1/reliability.md` names the published
+  versions and describes how they behave. Update it after every release; one pull request
+  can carry it and the website's ranges.
 
 ## Nothing is published from a tree that fails the release gate
 

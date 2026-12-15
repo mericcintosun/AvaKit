@@ -95,8 +95,8 @@ deployed commit.
    1.9.6). Since then CI has built the
    templates without running their devnet scripts, and unit tests have covered Studio with a
    stand-in for the CLI. Studio's Fuji launch also relies on avalanche-cli skipping its "fund
-   relayer?" prompt when stdin is closed. `create-avalanche-app` 0.5.0 and `@avakit/studio`
-   0.1.15 label them experimental; 0.4.3 and 0.1.14 do not.
+   relayer?" prompt when stdin is closed. `create-avalanche-app` from 0.5.0 and
+   `@avakit/studio` from 0.1.15 label them experimental; 0.4.3 and 0.1.14 do not.
    - Evidence: `"status": "experimental"` at line 8 of the three templates' `manifest.json`;
      `packages/studio/README.md`, "Experimental: the Avalanche CLI views";
      `packages/studio/src/fuji.ts:242-244`.
@@ -108,7 +108,7 @@ deployed commit.
    fixes. Upstream has published no circuit files built from the fixed circuits. Proofs are
    still made with the earlier ones, which let a sender attach an extra hidden value or make
    their own amount readable. Neither moves anyone's tokens. Apps scaffolded with
-   `create-avalanche-app` 0.5.0 get this pin; 0.4.3 and earlier pinned `c7eb0e09`.
+   `create-avalanche-app` 0.5.0 or newer get this pin; 0.4.3 and earlier pinned `c7eb0e09`.
    - Evidence: `packages/create-avalanche-app/templates/eerc-token/README.md`, "Pinned
      version and status"; `contracts-ci/scripts/eerc-pin.mjs`.
    - Closes when: upstream publishes circuit files and production verifiers from a new
