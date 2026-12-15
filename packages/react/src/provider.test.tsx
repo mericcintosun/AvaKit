@@ -168,7 +168,7 @@ describe("burner wallet on a mainnet chain", () => {
     await waitFor(() => {
       expect(screen.getByTestId("error").textContent).toMatch(/testnet-only/);
     });
-    expect(screen.getByTestId("error").textContent).toContain(cChain.name);
+    expect(screen.getByTestId("error").textContent).toContain(`${cChain.name} (chain 43114)`);
     expect(burner.connect).not.toHaveBeenCalled();
     expect(screen.getByTestId("status").textContent).toBe("disconnected");
 

@@ -81,22 +81,33 @@ function assertTestnet(chain: AvaChain, action: "connect on" | "switch to"): voi
   if (isMainnet(chain)) {
     throw new WalletConnectionError(
       `${missingTestnetFlagHint(chain)}The temporary (burner) wallet is testnet-only and cannot ` +
-        `${action} ${chain.name}. Connect a real wallet (injected / social) to use mainnet.`,
+        `${action} ${chain.name} (chain ${chain.id}). Connect a real wallet (injected / social) ` +
+        "to use mainnet.",
     );
   }
 }
 
 /**
- * `chain` as it is now, for the wallet to keep. The object is the app's, and an
- * app can change it later: a store that merges its updates in place writes the
- * new chain into it. That must not move the wallet, whose chain passed
- * `assertTestnet` as it was. Read field by field, because a definition can be a
- * class instance or built on another one, and a spread copies only an object's
- * own fields.
+ * `chain` as it is now, for the wallet to check and then keep. The object is the
+ * app's, and an app can change it later: a store that merges its updates in
+ * place writes the new chain into it. That must not move the wallet, so the copy
+ * comes first and `assertTestnet` is asked about the copy. Read field by field,
+ * because a definition can be a class instance or built on another one, and a
+ * spread copies only an object's own fields. The id becomes the number its type
+ * promises; one read from an environment variable can be a string.
  */
 function snapshot(chain: AvaChain): AvaChain {
   const { id, name, rpcUrl, rpcUrls, explorerUrl, faucetUrl, nativeCurrency, testnet } = chain;
-  return { id, name, rpcUrl, rpcUrls, explorerUrl, faucetUrl, nativeCurrency, testnet };
+  return {
+    id: Number(id),
+    name,
+    rpcUrl,
+    rpcUrls,
+    explorerUrl,
+    faucetUrl,
+    nativeCurrency,
+    testnet,
+  };
 }
 
 /**
@@ -183,7 +194,7 @@ function signedChainId(data: TypedDataRequest | null): bigint | undefined {
  * to change, or the wallet.
  *
  * The advice has to hold for data the app did not write. Some services fix the
- * domain and leave the chain out of it (Circle Gateway, Snapshot), and adding
+ * domain and leave the chain out of it (Circle Gateway, for one), and adding
  * one there makes a signature they reject. Nor does the burner know every
  * mainnet, so a chain it does not recognize may be one.
  */
@@ -347,6 +358,8 @@ type BurnerProvider = EIP1193Provider & AvaChainSwitcher;
  *
  * A plain message (`personal_sign`) has no field for a chain, so it is signed
  * as it is.
+ *
+ * `initialChain` is the wallet's own copy, already checked to be a testnet.
  */
 function createBurnerProvider(account: PrivateKeyAccount, initialChain: AvaChain): BurnerProvider {
   /**
@@ -423,8 +436,7 @@ function createBurnerProvider(account: PrivateKeyAccount, initialChain: AvaChain
     readonly reads: ReturnType<Transport>;
   }
 
-  function linkTo(definition: AvaChain, previous?: ChainLink): ChainLink {
-    const next = snapshot(definition);
+  function linkTo(next: AvaChain, previous?: ChainLink): ChainLink {
     const endpoints = rpcEndpoints(next);
     const sameNodes =
       previous !== undefined &&
@@ -635,7 +647,8 @@ function createBurnerProvider(account: PrivateKeyAccount, initialChain: AvaChain
       listeners.get(event)?.delete(cb);
       return provider;
     },
-    async avakitSwitchChain(next: AvaChain) {
+    async avakitSwitchChain(definition: AvaChain) {
+      const next = snapshot(definition);
       assertTestnet(next, "switch to");
       const changed = next.id !== link.chain.id;
       link = linkTo(next, link);
@@ -676,7 +689,8 @@ export function burnerAdapter(options: BurnerAdapterOptions = {}): WalletAdapter
     },
 
     async connect(): Promise<WalletConnection> {
-      assertTestnet(initialChain, "connect on");
+      const chain = snapshot(initialChain);
+      assertTestnet(chain, "connect on");
       const key = options.privateKey ?? (persist ? readStoredKey(storageKey) : memoryKey);
       const pk = key ?? generatePrivateKey();
       if (!options.privateKey && pk !== key) {
@@ -692,7 +706,7 @@ export function burnerAdapter(options: BurnerAdapterOptions = {}): WalletAdapter
       } catch {
         throw new WalletConnectionError("Invalid burner private key.");
       }
-      provider = createBurnerProvider(account, initialChain);
+      provider = createBurnerProvider(account, chain);
       address = account.address;
       return { address, provider };
     },

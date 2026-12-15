@@ -198,6 +198,39 @@ describe("burner typed data", () => {
     });
   });
 
+  // The copy is taken before the testnet check, so what was checked is what the
+  // wallet keeps, also when the definition answers differently the next time.
+  describe("when the definition's id is not a plain number", () => {
+    async function staysOnFuji(provider: EIP1193Provider) {
+      expect(await provider.request({ method: "eth_chainId" })).toBe(numberToHex(fuji.id));
+      await expect(sign(provider, payment(cChain.id))).rejects.toThrow(/which is a mainnet/);
+      expect(await isPaymentOn(fuji.id, await sign(provider, payment(fuji.id)))).toBe(true);
+    }
+
+    it("keeps the id that passed the check when a getter then gives another", async () => {
+      let reads = 0;
+      const definition: AvaChain = {
+        ...fuji,
+        get id() {
+          reads += 1;
+          return reads === 1 ? fuji.id : cChain.id;
+        },
+      };
+
+      await staysOnFuji((await connect(definition)).provider);
+    });
+
+    it("keeps the id a live value had when the wallet took it", async () => {
+      let current = fuji.id;
+      const live = { valueOf: () => current } as unknown as number;
+      const { provider } = await connect({ ...fuji, id: live });
+
+      current = cChain.id;
+
+      await staysOnFuji(provider);
+    });
+  });
+
   // The wallet keeps a copy of its definition. A copy of an object's own fields
   // alone would lose the id here, where it comes from a getter or a prototype.
   it.each([

@@ -16,9 +16,10 @@ Some protections below arrived on 2026-11-22, in that day's release (`@avakit/co
   AvaKit's browser code only uses a signing interface and never sees a seed phrase or
   private key.
 - **AvaKit code handles a private key in two deliberate cases, both throwaway and both
-  refused on every mainnet:** the temporary in-browser wallet (`burnerAdapter()`, for
-  testnets and local devnets) and the MCP server's session test wallet (for the Fuji
-  testnet only). Each has a section below. Neither may ever hold real value.
+  refused on C-Chain mainnet and on every chain not marked as a testnet:** the temporary
+  in-browser wallet (`burnerAdapter()`, for testnets and local devnets) and the MCP
+  server's session test wallet (for the Fuji testnet only). Each has a section below.
+  Neither may ever hold real value.
 - **No secrets in code or logs.** Secrets — deploy keys, RPC and API keys — are read
   from environment variables and are never written to logs or tool output. (The
   Web3Auth client ID bundled in the scaffolded templates is not a secret: a client ID
