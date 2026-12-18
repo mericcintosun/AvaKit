@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cChain, fuji } from "@avakit/core";
-import { type Address, parseEther, toFunctionSelector } from "viem";
+import { type Address, getAddress, parseEther, toFunctionSelector } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Connection, Person } from "../testing/connect.js";
@@ -336,7 +336,11 @@ describe("a person's confirmation (AVAKIT_CONFIRM_ABOVE)", () => {
     expect(mcp.questions).toHaveLength(1);
     const [question] = mcp.questions;
     expect(question).toContain("An AI agent asked AvaKit to sign a transaction on Avalanche Fuji.");
-    expect(question).toContain(`What: write_contract, call mint() on ${CONTRACT}`);
+    expect(question).toContain(
+      `What: write_contract, a call to the contract ${getAddress(CONTRACT)}\n` +
+        "Function: mint(), selector 0x1249c58b (a name the agent gave: another function can have the same selector)\n" +
+        "Arguments: none\n",
+    );
     expect(question).toContain(`From: ${deployer} (your key, AVAKIT_DEPLOYER_KEY)`);
     expect(question).toContain("Sends: 0 AVAX");
     expect(question).toContain("Network fee: at most 0.000204 AVAX");
@@ -569,5 +573,255 @@ describe("the session wallet", () => {
       }),
     ).rejects.toThrow("not on Avalanche C-Chain");
     expect(net.cChain.calls).toEqual([]);
+  });
+});
+
+describe("what the person is shown", () => {
+  it("names the function by its selector and, when it is set, by the allowlist's signature, with the arguments read by it", async () => {
+    // Two signatures with one selector: burn(uint256) and collate_propagate_storage(bytes16).
+    vi.stubEnv("AVAKIT_METHOD_ALLOWLIST", "burn(uint256)");
+    vi.stubEnv("AVAKIT_CONFIRM_ABOVE", "0");
+    await withPerson("approves");
+    const result = await mcp.call("write_contract", {
+      address: CONTRACT,
+      abi: ["function collate_propagate_storage(bytes16)"],
+      functionName: "collate_propagate_storage",
+      args: [`0x${"00".repeat(15)}2a`],
+    });
+    expect(result.isError).toBe(false);
+    expect(mcp.questions[0]).toContain(
+      "Function: burn(uint256), selector 0x42966c68 (as AVAKIT_METHOD_ALLOWLIST names it)\n" +
+        // bytes16 0x…2a is left-aligned in the call data: read as uint256, 42 × 2^128.
+        `Arguments: ${(42n << 128n).toString()}\n`,
+    );
+    // The log keeps the agent's name, and the selector that tells what ran.
+    expect((await audit()).find((entry) => entry.event === "signed")).toMatchObject({
+      method: "collate_propagate_storage(bytes16)",
+      selector: "0x42966c68",
+    });
+  });
+
+  it("shows an address checksummed, and writes out line breaks and reversed-text characters", async () => {
+    vi.stubEnv("AVAKIT_CONFIRM_ABOVE", "0");
+    await withPerson("approves");
+    const to = "0x52908400098527886e0f7030069857d2e4169ee7";
+    const result = await mcp.call("write_contract", {
+      address: CONTRACT,
+      abi: ["function send(address to, string note, uint256[] amounts)"],
+      functionName: "send",
+      args: [to, "hi\nApprove it‮", ["1", "2"]],
+    });
+    expect(result.isError).toBe(false);
+    const [question] = mcp.questions as [string];
+    expect(question).toContain(
+      `Arguments: ${getAddress(to)}, "hi\\nApprove it\\u202e", ["1","2"]\n`,
+    );
+    expect(question.split("\n").some((line) => line.startsWith("Approve it"))).toBe(false);
+  });
+
+  it("says how big a deployment is", async () => {
+    vi.stubEnv("AVAKIT_CONFIRM_ABOVE", "0");
+    await withPerson("approves");
+    expect((await mcp.call("deploy_contract", DEPLOY)).isError).toBe(false);
+    expect(mcp.questions[0]).toContain(
+      "What: deploy_contract, deploy a new contract (2 bytes of code and constructor arguments)\n",
+    );
+  });
+});
+
+describe("a tool call the client stopped waiting for", () => {
+  it("sends nothing when the client gives up while the person is still reading", async () => {
+    vi.stubEnv("AVAKIT_CONFIRM_ABOVE", "0");
+    let answered = false;
+    await withPerson(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => {
+            answered = true;
+            resolve({ action: "accept", content: { approve: true } });
+          }, 400),
+        ),
+    );
+    await expect(
+      mcp.client.callTool(
+        {
+          name: "write_contract",
+          arguments: { address: CONTRACT, abi: ABI, functionName: "mint" },
+        },
+        undefined,
+        { timeout: 100 },
+      ),
+    ).rejects.toThrow(/timed out/i);
+    // The server goes on until the question is withdrawn and the decision is recorded.
+    for (let waited = 0; waited < 3000 && (await events()).at(-1) !== "cancelled"; waited += 50) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(await events()).toEqual(["cancelled"]);
+    expect((await audit())[0]?.reason).toContain("The tool call was cancelled");
+    expect(net.fuji.sent).toEqual([]);
+    expect(answered).toBe(false);
+  });
+});
+
+describe("two server processes spending from one wallet", () => {
+  it("checks the day again just before sending, and refuses what another process used up meanwhile", async () => {
+    vi.stubEnv("AVAKIT_CONFIRM_ABOVE", "0");
+    vi.stubEnv("AVAKIT_MAX_SPEND_DAY", "0.5");
+    const { AuditLog } = await import("./audit.js");
+    const { clock } = await import("../time.js");
+    const dir = process.env.AVAKIT_AUDIT_DIR as string;
+    // While the person reads, another process spends 0.5 AVAX from the same wallet.
+    await withPerson(() => {
+      new AuditLog(dir, clock.now() - 1).record({
+        event: "signed",
+        chainId: fuji.id,
+        chain: fuji.name,
+        signer: deployer,
+        value: parseEther("0.5").toString(),
+        maxFee: "0",
+        txHash: "0x99",
+      });
+      return { action: "accept", content: { approve: true } };
+    });
+    const result = await call("mint");
+    expect(result.text).toContain("would have spent 0.500204 AVAX on Avalanche Fuji today (UTC)");
+    expect(net.fuji.callsTo("eth_sendRawTransaction")).toEqual([]);
+    expect((await audit()).map((entry) => [entry.event, entry.rule])).toEqual([
+      ["confirmed", undefined],
+      ["refused", "max_spend_day"],
+    ]);
+  });
+
+  it("takes over a lock left behind, and refuses while another process holds one", async () => {
+    const { utimesSync } = await import("node:fs");
+    const lock = path.join(process.env.AVAKIT_AUDIT_DIR as string, ".lock");
+    writeFileSync(lock, "");
+    const minuteAgo = new Date(Date.now() - 60_000);
+    utimesSync(lock, minuteAgo, minuteAgo);
+    expect((await call("mint")).isError).toBe(false);
+    const { existsSync } = await import("node:fs");
+    expect(existsSync(lock)).toBe(false);
+
+    writeFileSync(lock, "");
+    const held = await call("mint");
+    expect(held.text).toBe(
+      `Another AvaKit server on this machine has held the audit log's lock (${lock}) for more than ` +
+        "10 seconds, so this transaction was not sent. If no other server is running, delete that " +
+        "file. Nothing was sent.",
+    );
+    expect(net.fuji.sent).toHaveLength(1);
+    expect(existsSync(lock)).toBe(true);
+  });
+});
+
+describe("what a broadcast's answer says about the transaction", () => {
+  it("takes 'already known' for the transaction having gone out, whatever a lagging node says", async () => {
+    net.fuji.override("eth_sendRawTransaction", async ([raw]) => {
+      await net.fuji.accept(raw as `0x${string}`);
+      throw { code: -32000, message: "already known" };
+    });
+    net.fuji.override("eth_getTransactionByHash", () => null);
+    expect((await call("mint")).isError).toBe(false);
+    expect(await events()).toEqual(["signed", "mined"]);
+  });
+
+  it("is not certain after 'nonce too low', so it neither claims a rejection nor counts nothing", async () => {
+    net.fuji.override("eth_sendRawTransaction", () => {
+      throw { code: -32000, message: "nonce too low" };
+    });
+    net.fuji.override("eth_getTransactionByHash", () => null);
+    const result = await call("mint");
+    expect(result.text).toMatch(/^It is not certain whether this transaction went out/);
+    expect(await events()).toEqual(["signed", "unconfirmed"]);
+  });
+});
+
+describe("an audit log that was tampered with", () => {
+  it("is caught by agent_activity when this session's file was rewritten with fresh hashes", async () => {
+    expect((await call("mint")).isError).toBe(false);
+    const { auditLog, GENESIS, hashOf, verifyAudit } = await import("./audit.js");
+    const file = auditLog().file;
+    let prev = GENESIS;
+    const lines = verifyAudit(readFileSync(file, "utf8")).entries.map((entry) => {
+      const { hash: _hash, ...rest } = {
+        ...entry,
+        value: entry.value === undefined ? undefined : "1",
+        prev,
+      };
+      const hash = hashOf(rest as never);
+      prev = hash;
+      return JSON.stringify({ ...rest, hash });
+    });
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    expect((await mcp.call("agent_activity")).json<{ intact: unknown }>().intact).toBe(
+      "line 1 is not what this server wrote",
+    );
+  });
+
+  it("still counts every signed line of another file that no longer checks out", async () => {
+    vi.stubEnv("AVAKIT_MAX_SPEND_DAY", "0.5");
+    const { AuditLog } = await import("./audit.js");
+    const { clock } = await import("../time.js");
+    const other = new AuditLog(process.env.AVAKIT_AUDIT_DIR as string, clock.now() - 1);
+    const spend = {
+      chainId: fuji.id,
+      chain: fuji.name,
+      signer: deployer,
+      txHash: "0x77",
+    };
+    other.record({ event: "signed", ...spend, value: parseEther("0.5").toString(), maxFee: "0" });
+    other.record({ event: "mined", ...spend, fee: "1", status: "success" });
+    // An edit that would have the transaction rejected, and so cost nothing.
+    const text = readFileSync(other.file, "utf8").replace('"event":"mined"', '"event":"rejected"');
+    writeFileSync(other.file, text);
+    const refused = await call("mint");
+    expect(refused.text).toContain("would have spent 0.500204 AVAX on Avalanche Fuji today (UTC)");
+  });
+
+  it("refuses everything while another file has an amount that cannot be read", async () => {
+    const { AuditLog } = await import("./audit.js");
+    const { clock } = await import("../time.js");
+    const other = new AuditLog(process.env.AVAKIT_AUDIT_DIR as string, clock.now() - 1);
+    other.record({
+      event: "signed",
+      chainId: fuji.id,
+      chain: fuji.name,
+      signer: deployer,
+      txHash: "0x78",
+      value: "lots",
+    });
+    const refused = await call("mint");
+    expect(refused.text).toBe(
+      `The audit log file ${path.basename(other.file)} in ${process.env.AVAKIT_AUDIT_DIR} has an ` +
+        "entry (seq 1) whose amount cannot be read, so the signing tools cannot tell what was spent " +
+        "today and sign nothing until the person running the server moves that file away. Nothing " +
+        "was signed or sent.",
+    );
+    expect((await audit())[0]).toMatchObject({ event: "refused", rule: "audit_unreadable" });
+  });
+});
+
+describe("settings that cannot be read", () => {
+  it("are recorded as refusals, the older limits' included", async () => {
+    vi.stubEnv("AVAKIT_MAX_VALUE", "abc");
+    expect((await call("mint")).isError).toBe(true);
+    vi.stubEnv("AVAKIT_MAX_VALUE", "");
+    vi.stubEnv("AVAKIT_WRITE_ALLOWLIST", "0x12");
+    expect((await call("mint")).isError).toBe(true);
+    expect((await audit()).map((entry) => entry.rule)).toEqual(["misconfigured", "misconfigured"]);
+  });
+
+  it("refuse an audit folder given as a relative path, before anything is asked", async () => {
+    vi.stubEnv("AVAKIT_AUDIT_DIR", "audit");
+    const refused = await call("mint");
+    expect(refused.text).toMatch(
+      /^AVAKIT_AUDIT_DIR in the server environment is not an absolute path/,
+    );
+    expect(net.fuji.sent).toEqual([]);
+    const activity = await mcp.call("agent_activity");
+    expect(activity.isError).toBe(true);
+    expect(activity.text).toMatch(
+      /^AVAKIT_AUDIT_DIR in the server environment is not an absolute path/,
+    );
   });
 });

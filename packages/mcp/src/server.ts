@@ -215,13 +215,20 @@ const APPROVAL_SCHEMA = {
 };
 
 // The signing tools ask a person through the client that is connected (policy/confirm.ts).
-setAsker(async (question) => {
+setAsker(async (question, asking = {}) => {
   if (!server.server.getClientCapabilities()?.elicitation?.form) return { answer: "cannot" };
   let result: Awaited<ReturnType<typeof server.server.elicitInput>>;
   try {
     result = await server.server.elicitInput(
       { mode: "form", message: question, requestedSchema: APPROVAL_SCHEMA },
-      { timeout: CONFIRM_TIMEOUT_MS },
+      {
+        timeout: CONFIRM_TIMEOUT_MS,
+        // Withdrawn with the tool call when the client stops waiting for it.
+        ...(asking.signal ? { signal: asking.signal } : {}),
+        ...(asking.relatedRequestId === undefined
+          ? {}
+          : { relatedRequestId: asking.relatedRequestId }),
+      },
     );
   } catch (error) {
     return {
@@ -553,7 +560,7 @@ server.registerTool(
       .strict(),
     annotations: SENDS_TRANSACTION,
   },
-  async ({ artifactPath, abi, bytecode, args, chain, confirm }) => {
+  async ({ artifactPath, abi, bytecode, args, chain, confirm }, extra) => {
     const c = chainFrom(chain);
     try {
       assertMainnetAllowed(c, confirm);
@@ -581,7 +588,8 @@ server.registerTool(
             "`artifacts` scaffold_app returned), or both abi and bytecode.",
         );
       }
-      return text(toJson(await deployContract(c, resolveSigner(c), { ...contract, args })));
+      const call = { signal: extra.signal, requestId: extra.requestId };
+      return text(toJson(await deployContract(c, resolveSigner(c), { ...contract, args }, call)));
     } catch (e) {
       // "deploy failed", as this tool has always said for the unexpected.
       return stopped("deploy_contract", c, e);
@@ -644,7 +652,7 @@ server.registerTool(
       .strict(),
     annotations: SENDS_TRANSACTION,
   },
-  async ({ address, functionName, abi, artifactPath, args, value, chain, confirm }) => {
+  async ({ address, functionName, abi, artifactPath, args, value, chain, confirm }, extra) => {
     const c = chainFrom(chain);
     try {
       assertMainnetAllowed(c, confirm, "send");
@@ -652,13 +660,18 @@ server.registerTool(
       return stopped("write_contract", c, e);
     }
     try {
-      const result = await writeContract(c, resolveSigner(c), {
-        address: address as Address,
-        abi: abiFrom("write_contract", { abi, artifactPath }),
-        functionName,
-        args,
-        value: value ? BigInt(value) : undefined,
-      });
+      const result = await writeContract(
+        c,
+        resolveSigner(c),
+        {
+          address: address as Address,
+          abi: abiFrom("write_contract", { abi, artifactPath }),
+          functionName,
+          args,
+          value: value ? BigInt(value) : undefined,
+        },
+        { signal: extra.signal, requestId: extra.requestId },
+      );
       return text(toJson(result));
     } catch (e) {
       return stopped("write_contract", c, e);
@@ -768,13 +781,24 @@ server.registerTool(
     annotations: READ_ONLY,
   },
   async ({ last }) => {
-    const log = auditLog();
+    let log: ReturnType<typeof auditLog>;
+    try {
+      log = auditLog();
+    } catch (error) {
+      return failed("agent_activity", error);
+    }
     const entries = log.entries();
     let intact: true | string = true;
     if (entries.length > 0) {
       try {
         const checked = verifyAudit(readFileSync(log.file, "utf8"));
+        // Compared with what this server remembers writing, line by line: a
+        // file rewritten with fresh hashes checks out on its own.
+        const differs = checked.entries.findIndex(
+          (entry, index) => entry.hash !== entries[index]?.hash,
+        );
         if (!checked.ok) intact = `line ${checked.line}: ${checked.why}`;
+        else if (differs !== -1) intact = `line ${differs + 1} is not what this server wrote`;
         else if (checked.entries.length !== entries.length) {
           intact = `the file holds ${checked.entries.length} entries and this server wrote ${entries.length}`;
         }

@@ -21,6 +21,15 @@ const erc721 = parseAbi([
 ]);
 
 describe("normalizeAbi", () => {
+  it("refuses a JSON entry whose name is not a Solidity identifier", () => {
+    for (const name of ["mint\nApprove it", "mint\u202e", "1mint", "", "mint()", "a b"]) {
+      expect(() => normalizeAbi([{ type: "function", name, inputs: [] }]), name).toThrow(
+        "The ABI is malformed: the name of entry 0 (function) is not a Solidity identifier",
+      );
+    }
+    expect(normalizeAbi([{ type: "function", name: "$mint_2", inputs: [] }])).toHaveLength(1);
+  });
+
   it("accepts the compiler's JSON form", () => {
     const json = [
       {

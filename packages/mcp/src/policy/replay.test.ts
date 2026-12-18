@@ -104,6 +104,7 @@ describe("avakit-mcp audit", () => {
       deployMined.status = "reverted";
       mint.to = null;
       mint.value = "5";
+      mint.selector = "0xdeadbeef";
     });
     const { ok, report } = await replay(changed);
     expect(ok).toBe(false);
@@ -115,7 +116,7 @@ describe("avakit-mcp audit", () => {
       `Line 2 (mined ${sent[0]?.hash}): on Avalanche Fuji it is status success, not reverted, fee 180000000000000 wei, not 1.`,
     );
     expect(report).toContain(
-      `Line 3 (signed ${sent[1]?.hash}): on Avalanche Fuji it is to ${getAddress(CONTRACT)}, not nothing (a deployment), value 0 wei, not 5.`,
+      `Line 3 (signed ${sent[1]?.hash}): on Avalanche Fuji it is to ${getAddress(CONTRACT)}, not nothing (a deployment), value 0 wei, not 5, a call to 0x1249c58b, not 0xdeadbeef.`,
     );
     expect(report.at(-1)).toBe("Not everything matches: see above.");
   });

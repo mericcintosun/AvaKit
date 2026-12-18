@@ -15,7 +15,7 @@ import {
   auditLog,
   GENESIS,
   hashOf,
-  otherEntries,
+  otherFiles,
   spent,
   startOfDay,
   verifyAudit,
@@ -103,17 +103,26 @@ describe("the audit file", () => {
   it("is in ~/.avakit/audit unless AVAKIT_AUDIT_DIR names another folder", () => {
     expect(auditDir({})).toBe(path.join(os.homedir(), ".avakit", "audit"));
     expect(auditDir({ AVAKIT_AUDIT_DIR: "  " })).toBe(path.join(os.homedir(), ".avakit", "audit"));
-    expect(auditDir({ AVAKIT_AUDIT_DIR: "logs" })).toBe(path.resolve("logs"));
+    const elsewhere = path.join(os.tmpdir(), "elsewhere");
+    expect(auditDir({ AVAKIT_AUDIT_DIR: ` ${elsewhere} ` })).toBe(elsewhere);
+    // Not a relative path: it would land in the project the agent works in.
+    for (const relative of ["logs", "./audit", "~/audit"]) {
+      expect(() => auditDir({ AVAKIT_AUDIT_DIR: relative }), relative).toThrow(
+        "AVAKIT_AUDIT_DIR in the server environment is not an absolute path (a ~ is not expanded)",
+      );
+    }
     // One log per folder: the same one while the folder stays the same.
     expect(auditLog()).toBe(auditLog());
-    expect(auditLog({ AVAKIT_AUDIT_DIR: "elsewhere" }).dir).toBe(path.resolve("elsewhere"));
+    expect(auditLog({ AVAKIT_AUDIT_DIR: elsewhere }).dir).toBe(elsewhere);
   });
 
   it("reads other processes' files, skipping its own and what is not a log", () => {
     const { log } = written();
-    expect(otherEntries(log.dir, log.file)).toEqual([]);
-    expect(otherEntries(log.dir, "none")).toHaveLength(3);
-    expect(otherEntries(path.join(log.dir, "missing"), "none")).toEqual([]);
+    expect(otherFiles(log.dir, log.file)).toEqual([]);
+    expect(otherFiles(log.dir, "none")).toEqual([
+      { name: path.basename(log.file), entries: log.entries() },
+    ]);
+    expect(otherFiles(path.join(log.dir, "missing"), "none")).toEqual([]);
   });
 });
 
@@ -144,6 +153,22 @@ describe("what was spent", () => {
       at(today, { event: "mined", txHash: "0x7" }),
     ];
     expect(spent(entries, fuji.id, SIGNER.toUpperCase().replace("0X", "0x"))).toBe(1114n);
+    // A call that reverted sent nothing, and paid its fee.
+    const reverted = [
+      at(today, { event: "signed", txHash: "0x8", value: "900", maxFee: "10" }),
+      at(today, { event: "mined", txHash: "0x8", fee: "3", status: "reverted" }),
+    ];
+    expect(spent(reverted, fuji.id, SIGNER)).toBe(3n);
+    // An amount that is not a number of wei stops the count, saying where.
+    expect(() =>
+      spent(
+        [at(today, { event: "signed", txHash: "0x9", value: "1e3" })],
+        fuji.id,
+        SIGNER,
+        undefined,
+        "file x",
+      ),
+    ).toThrow("The audit log file x has an entry (seq 1) whose amount cannot be read");
     expect(spent(entries, fuji.id, SIGNER, "2026-12-19T00:00:00.000Z")).toBe(114n);
     expect(spent(entries, cChain.id, SIGNER)).toBe(8n);
     expect(startOfDay(Date.parse("2026-12-19T15:30:00Z"))).toBe("2026-12-19T00:00:00.000Z");

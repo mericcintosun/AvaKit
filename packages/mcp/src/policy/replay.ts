@@ -7,7 +7,8 @@
  * transaction the log names back from the chain it names, and compares:
  *
  *   • a signed transaction is on the chain, from the signer the log names, to
- *     the contract it names (none for a deployment), with its nonce and value;
+ *     the contract it names (none for a deployment), with its nonce, its value
+ *     and, for a call, the function selector its data starts with;
  *   • a mined one has the status, block and fee the log gives it;
  *   • one the node rejected is not on the chain.
  *
@@ -22,6 +23,7 @@ import {
   type Address,
   getAddress,
   type Hex,
+  isAddress,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
 } from "viem";
@@ -35,6 +37,7 @@ export interface ChainReader {
     to: Address | null;
     nonce: number;
     value: bigint;
+    input: Hex;
   } | null>;
   receipt(hash: Hex): Promise<{
     status: "success" | "reverted";
@@ -57,7 +60,13 @@ export function chainReader(chain: AvaChain): ChainReader {
     async transaction(hash) {
       try {
         const found = await client.getTransaction({ hash });
-        return { from: found.from, to: found.to ?? null, nonce: found.nonce, value: found.value };
+        return {
+          from: found.from,
+          to: found.to ?? null,
+          nonce: found.nonce,
+          value: found.value,
+          input: found.input,
+        };
       } catch (error) {
         if (error instanceof TransactionNotFoundError) return null;
         throw error;
@@ -90,14 +99,18 @@ function differences(
   found: NonNullable<Awaited<ReturnType<ChainReader["transaction"]>>>,
 ): string[] {
   const said: string[] = [];
+  // An address a forged file wrote is shown as written, not checksummed.
   const named = (address: string | null | undefined) =>
-    address ? getAddress(address) : "nothing (a deployment)";
+    address ? (isAddress(address) ? getAddress(address) : address) : "nothing (a deployment)";
   if (!same(entry.signer, found.from)) said.push(`from ${named(found.from)}, not ${entry.signer}`);
   if (!same(entry.to ?? null, found.to)) said.push(`to ${named(found.to)}, not ${named(entry.to)}`);
   if (entry.nonce !== undefined && entry.nonce !== found.nonce)
     said.push(`nonce ${found.nonce}, not ${entry.nonce}`);
-  if (entry.value !== undefined && BigInt(entry.value) !== found.value)
+  if (entry.value !== undefined && entry.value !== found.value.toString())
     said.push(`value ${found.value} wei, not ${entry.value}`);
+  if (entry.selector !== undefined && !same(entry.selector, found.input.slice(0, 10))) {
+    said.push(`a call to ${found.input.slice(0, 10)}, not ${entry.selector}`);
+  }
   return said;
 }
 
@@ -175,10 +188,10 @@ export async function replayAudit(
         const said: string[] = [];
         if (entry.status !== undefined && entry.status !== found.status)
           said.push(`status ${found.status}, not ${entry.status}`);
-        if (entry.block !== undefined && BigInt(entry.block) !== found.blockNumber)
+        if (entry.block !== undefined && entry.block !== found.blockNumber.toString())
           said.push(`block ${found.blockNumber}, not ${entry.block}`);
         const fee = found.gasUsed * found.effectiveGasPrice;
-        if (entry.fee !== undefined && BigInt(entry.fee) !== fee)
+        if (entry.fee !== undefined && entry.fee !== fee.toString())
           said.push(`fee ${fee} wei, not ${entry.fee}`);
         if (said.length > 0) {
           ok = false;

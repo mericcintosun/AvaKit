@@ -12,7 +12,12 @@
  * process with no client, nobody can be asked.
  */
 
-/** How long a person has to answer before the transaction is refused. */
+/**
+ * How long a person has to answer before the transaction is refused. Other
+ * signing calls wait behind one whose question is open (send.ts sends one
+ * transaction at a time), and a client that stops waiting for the tool call
+ * first withdraws the question and gets nothing sent.
+ */
 export const CONFIRM_TIMEOUT_MS = 5 * 60_000;
 
 export type Answer =
@@ -22,7 +27,15 @@ export type Answer =
   /** The client has no way to ask a person. */
   | { answer: "cannot" };
 
-export type Asker = (question: string) => Promise<Answer>;
+/** The tool call a question belongs to. */
+export interface Asking {
+  /** Aborted when the client stops waiting for the tool call: the question is withdrawn. */
+  signal?: AbortSignal;
+  /** The tool call's request id, so the client can show the question with it. */
+  relatedRequestId?: string | number;
+}
+
+export type Asker = (question: string, asking?: Asking) => Promise<Answer>;
 
 const nobody: Asker = async () => ({ answer: "cannot" });
 let asker: Asker = nobody;
@@ -33,9 +46,9 @@ export function setAsker(next: Asker = nobody): void {
 }
 
 /** Ask the person. Never throws: a failure to ask is "cannot" or "no". */
-export async function askPerson(question: string): Promise<Answer> {
+export async function askPerson(question: string, asking: Asking = {}): Promise<Answer> {
   try {
-    return await asker(question);
+    return await asker(question, asking);
   } catch {
     return { answer: "no", why: "the question could not be asked" };
   }

@@ -34,7 +34,15 @@ import { reasonOf, revertReason, ToolError } from "./errors.js";
 import { requestDrip } from "./faucet.js";
 import { log } from "./log.js";
 import { AUDIT_DIR_ENV, auditLog } from "./policy/audit.js";
-import { authorize, described, note, type Proposal } from "./policy/authorize.js";
+import {
+  assertNotCancelled,
+  authorize,
+  type Call,
+  described,
+  note,
+  type Proposal,
+  recordSigned,
+} from "./policy/authorize.js";
 import { clock } from "./time.js";
 import {
   DEPLOYER_KEY_ENV,
@@ -87,6 +95,8 @@ export interface Outgoing {
   whenPending?: (unsigned: UnsignedTransaction) => string;
   /** Told what was signed, once it is signed and before it goes out, e.g. to record a deployment. */
   onSigned?: (unsigned: UnsignedTransaction) => void;
+  /** The tool call it belongs to: nothing is signed once the client stops waiting for it. */
+  call?: Call;
 }
 
 export interface Sent {
@@ -406,9 +416,16 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
     );
   }
   const client = getPublicClient(chain);
-  const { kind, to, data } = outgoing;
+  const { kind, to, data, call = {} } = outgoing;
   const value = outgoing.value ?? 0n;
   const { address } = signer;
+  // A call that waited in the queue may have been given up on meanwhile.
+  if (call.signal?.aborted) {
+    throw new ToolError(
+      "The tool call was cancelled (the client stopped waiting for it) before anything was signed. " +
+        "Nothing was signed or sent.",
+    );
+  }
 
   // The node behind the URL has to be the chain the caller named. The id is
   // also signed into the transaction, so a signature for Fuji is not valid
@@ -453,7 +470,7 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
     gas,
     maxFeePerGas: fees.maxFeePerGas,
   };
-  await authorize(proposal);
+  await authorize(proposal, call);
   const fields = described(proposal);
 
   // What the node will insist the wallet holds before it takes the transaction.
@@ -475,10 +492,16 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
   const serialized = await signer.signTransaction(unsigned);
   // Known before it goes out, so "did the node get it?" has an answer later.
   const hash = keccak256(serialized);
-  // Recorded before it goes out: a transaction the log cannot hold is not sent.
+  // The faucet's wait can be long: still wanted? A signed transaction that is
+  // not sent is simply dropped.
+  assertNotCancelled(proposal, call.signal);
+  // Recorded before it goes out, after the day's limit is checked once more
+  // under a lock all server processes share: a transaction the log cannot
+  // hold, or the day no longer has room for, is not sent.
   try {
-    auditLog().record({ ...fields, event: "signed", txHash: hash, nonce });
+    await recordSigned(proposal, hash, nonce);
   } catch (error) {
+    if (error instanceof ToolError) throw error;
     throw new ToolError(
       `This ${kind} was not sent: every transaction is written to the audit log before it goes out, ` +
         `and ${auditLog().file} could not be written (${reasonOf(error)}). Check that ${AUDIT_DIR_ENV}, ` +
@@ -493,14 +516,16 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
     // The node may have it all the same: the answer to a broadcast can be lost
     // on the way back, and a second copy of a transaction is answered "already
     // known". So ask, rather than report a failure for something that went out.
-    const has = await nodeHas(client, hash);
+    const said = reasonOf(error);
+    // "Already known" is the node saying it holds this very transaction, even
+    // when the question below reaches a node that has not seen it yet.
+    const has = /already known/i.test(said) ? true : await nodeHas(client, hash);
     if (has !== true) {
-      const said = reasonOf(error);
       // An error the node itself answered with means it did not take this
-      // transaction — unless what it said is that it had seen it before, and
-      // it could not then be asked. A connection that failed says nothing.
-      const rejected =
-        nodeAnswered(error) && !(has === undefined && /already known|nonce too low/i.test(said));
+      // transaction, unless it says the nonce is used up: that is also what a
+      // node answers once this transaction is mined, so it settles nothing. A
+      // connection that failed says nothing either.
+      const rejected = nodeAnswered(error) && !/nonce too low/i.test(said);
       note({
         ...fields,
         event: rejected ? "rejected" : "unconfirmed",

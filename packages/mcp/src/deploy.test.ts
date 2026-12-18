@@ -437,7 +437,18 @@ describe("deploy_contract with AVAKIT_DEPLOYER_KEY", () => {
     expect(result.isError).toBe(false);
     expect(result.json()).toMatchObject({ address: created, txHash: net.fuji.sent[0]?.hash });
     expect(net.fuji.sent).toHaveLength(1);
-    expect(net.fuji.callsTo("eth_getTransactionByHash")).toEqual([[net.fuji.sent[0]?.hash]]);
+    // @avakit/core handed the broadcast to the next endpoint, which reaches the
+    // same node, and it answered "already known": this very transaction.
+    expect(net.fuji.callsTo("eth_sendRawTransaction")).toHaveLength(2);
+
+    // Asked directly when an answer is lost and no endpoint says it knows it.
+    net.fuji.loseAnswerTo = "eth_sendRawTransaction";
+    net.fuji.override("eth_sendRawTransaction", async ([raw]) => {
+      await net.fuji.accept(raw as `0x${string}`);
+      throw new TypeError("fetch failed");
+    });
+    expect((await deploy()).isError).toBe(false);
+    expect(net.fuji.callsTo("eth_getTransactionByHash")).toEqual([[net.fuji.sent[1]?.hash]]);
   });
 
   it("recognises its own transaction when the node says it has seen it before", async () => {

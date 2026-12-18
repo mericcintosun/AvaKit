@@ -3,7 +3,7 @@ import { type Abi, type Address, encodeFunctionData, type Hex, toFunctionSignatu
 import { describeFunction, selectFunction } from "./abi.js";
 import { NO_REASON, reasonOf, revertReason, ToolError } from "./errors.js";
 import { assertCallAllowed, assertValueAllowed } from "./limits.js";
-import { assertMethodAllowed } from "./policy/authorize.js";
+import { assertMethodAllowed, type Call } from "./policy/authorize.js";
 import { codeExists, explorerTx, type SignedBy, send, signedBy } from "./send.js";
 import { DEPLOYER_KEY_ENV, type Signer } from "./wallet.js";
 
@@ -46,6 +46,7 @@ export async function writeContract(
   chain: AvaChain,
   signer: Signer,
   request: WriteRequest,
+  call: Call = {},
 ): Promise<WriteResult> {
   const { address, abi } = request;
   const { item, args } = selectFunction(abi, request.functionName, request.args);
@@ -137,6 +138,7 @@ export async function writeContract(
     kind: "transaction",
     tool: "write_contract",
     method,
+    call,
     to: address,
     data,
     value,

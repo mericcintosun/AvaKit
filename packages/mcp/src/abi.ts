@@ -23,6 +23,12 @@ const MAX_LISTED = 25;
 const SIGNATURE_KEYWORD = /^(function|event|error|constructor|fallback|receive|struct)\b/;
 const BARE_FUNCTION = /^[A-Za-z_$][\w$]*\s*\(/;
 const ITEM_TYPES = new Set(["function", "constructor", "event", "error", "fallback", "receive"]);
+/**
+ * A name as Solidity allows it. A JSON ABI comes from the agent and could name
+ * a function anything, a line break or a reversed-text character included, and
+ * the name is shown to a person who is asked to approve a call (policy/).
+ */
+const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,254}$/;
 
 const ABI_FORMS =
   "Give the ABI either as the compiler's JSON array, or as an array of signatures such as " +
@@ -97,10 +103,23 @@ export function normalizeAbi(input: readonly unknown[]): Abi {
     if (!isRecord(item) || typeof item.type !== "string" || !ITEM_TYPES.has(item.type)) {
       throw new ToolError(`The ABI is malformed: entry ${index} is not an ABI item. ${ABI_FORMS}`);
     }
-    const where = typeof item.name === "string" ? `"${item.name}"` : `the ${item.type}`;
+    const where =
+      typeof item.name === "string" && IDENTIFIER.test(item.name)
+        ? `"${item.name}"`
+        : `the ${item.type}`;
     if (item.type === "fallback" || item.type === "receive") return item;
     if (item.type !== "constructor" && typeof item.name !== "string") {
       throw new ToolError(`The ABI is malformed: entry ${index} (${item.type}) has no "name".`);
+    }
+    if (
+      typeof item.name === "string" &&
+      item.type !== "constructor" &&
+      !IDENTIFIER.test(item.name)
+    ) {
+      throw new ToolError(
+        `The ABI is malformed: the name of entry ${index} (${item.type}) is not a Solidity ` +
+          "identifier: letters, digits, _ and $, not starting with a digit.",
+      );
     }
     const inputs = checkParameters(item.inputs, where);
     if (item.type !== "function") return { ...item, inputs };

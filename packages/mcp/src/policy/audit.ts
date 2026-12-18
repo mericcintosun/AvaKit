@@ -3,7 +3,8 @@
  * order they decided, in a file a person can read and a program can check.
  *
  * One file per server process, `<start time>-<pid>.jsonl` in AVAKIT_AUDIT_DIR
- * (`~/.avakit/audit` while it is not set), one JSON object per line. A file
+ * (`~/.avakit/audit` while it is not set; it has to be an absolute path, not
+ * one inside the project an agent works in), one JSON object per line. A file
  * per process because two servers can run at once (two clients, two windows)
  * and a chain of hashes cannot be shared between two writers without a lock.
  *
@@ -22,12 +23,19 @@
  *
  * A transaction is not sent unless its entry was written first (send.ts): a
  * log that cannot be written refuses the transaction rather than leave a gap.
+ *
+ * The day's limit is counted over every file in the folder (authorize.ts), so
+ * it holds across restarts only while the agent cannot write the folder:
+ * deleting a file gives its spending back. A file that no longer checks out
+ * still counts every transaction it says was signed, at the most it could
+ * cost, so editing one cannot lower the count.
  */
 
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PolicyRefusal } from "../errors.js";
 import { clock } from "../time.js";
 
 /** Where the audit files go instead of ~/.avakit/audit. */
@@ -45,7 +53,8 @@ const MAX_REASON = 400;
  *   • signed: signed and about to be broadcast (its hash is known already);
  *   • mined: in a block, with `status` and the fee it paid;
  *   • rejected: the node refused it, so it was not sent;
- *   • unconfirmed: sent, or possibly sent, with no receipt yet.
+ *   • unconfirmed: sent, or possibly sent, with no receipt yet;
+ *   • cancelled: the client stopped waiting for the tool call before it was signed.
  */
 export type AuditEvent =
   | "refused"
@@ -54,7 +63,8 @@ export type AuditEvent =
   | "signed"
   | "mined"
   | "rejected"
-  | "unconfirmed";
+  | "unconfirmed"
+  | "cancelled";
 
 export interface AuditFields {
   event: AuditEvent;
@@ -67,8 +77,10 @@ export interface AuditFields {
   source?: "session" | "env";
   /** The contract called. Null for a deployment. */
   to?: string | null;
-  /** The function's signature, e.g. `mint()`, or `deployment`. */
+  /** The function's signature, e.g. `mint()`, or `deployment`, as the caller's ABI names it. */
   method?: string;
+  /** The 4-byte selector the call's data starts with: what the contract runs, whatever its name. */
+  selector?: string;
   /** Wei sent with the transaction. */
   value?: string;
   /** The most wei the transaction may pay in fees: gas × max fee per gas. */
@@ -94,10 +106,23 @@ export interface AuditEntry extends AuditFields {
   hash: string;
 }
 
-/** The directory AVAKIT_AUDIT_DIR names, or ~/.avakit/audit. */
+/**
+ * The directory AVAKIT_AUDIT_DIR names, or ~/.avakit/audit. A relative path is
+ * refused rather than resolved: it would land in the working directory, which
+ * is the project the agent writes in.
+ */
 export function auditDir(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env[AUDIT_DIR_ENV]?.trim();
-  return configured ? path.resolve(configured) : path.join(os.homedir(), ".avakit", "audit");
+  if (!configured) return path.join(os.homedir(), ".avakit", "audit");
+  if (!path.isAbsolute(configured)) {
+    throw new PolicyRefusal(
+      `${AUDIT_DIR_ENV} in the server environment is not an absolute path (a ~ is not expanded), ` +
+        "so the signing tools sign nothing until the person running the server fixes it. Use a " +
+        "folder outside the project, such as /Users/you/avakit-audit. Nothing was signed or sent.",
+      "misconfigured",
+    );
+  }
+  return path.resolve(configured);
 }
 
 function sha256(text: string): string {
@@ -216,42 +241,83 @@ export function verifyAudit(text: string): Verified {
   return { ok: true, entries };
 }
 
+/** One audit file of another process, as far as it can be counted. */
+export interface OtherFile {
+  name: string;
+  /**
+   * The file's entries when it checks out. When it does not, only the lines
+   * that say a transaction was signed: an edited file is not trusted to say
+   * that one was rejected or cost less.
+   */
+  entries: AuditEntry[];
+}
+
 /**
- * Every entry in the other audit files of `dir` (not `except`), as far as each
- * file reads cleanly. Files that cannot be read are skipped: they are other
- * processes' records, and one bad file should not stop this server.
+ * The other audit files in `dir` (not `except`). Files that cannot be read are
+ * skipped: they are other processes' records, and an unreadable one says
+ * nothing this server could count.
  */
-export function otherEntries(dir: string, except: string): AuditEntry[] {
+export function otherFiles(dir: string, except: string): OtherFile[] {
   let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
     return [];
   }
-  const entries: AuditEntry[] = [];
+  const files: OtherFile[] = [];
   for (const name of names) {
     const file = path.join(dir, name);
     if (!name.endsWith(".jsonl") || file === except) continue;
+    let text: string;
     try {
-      entries.push(...verifyAudit(readFileSync(file, "utf8")).entries);
+      text = readFileSync(file, "utf8");
     } catch {
-      // Unreadable: skipped.
+      continue;
     }
+    const checked = verifyAudit(text);
+    if (checked.ok) {
+      files.push({ name, entries: checked.entries });
+      continue;
+    }
+    const signed: AuditEntry[] = [];
+    for (const line of text.split("\n")) {
+      try {
+        const entry = JSON.parse(line) as AuditEntry;
+        if (entry?.event === "signed" && typeof entry.time === "string") signed.push(entry);
+      } catch {
+        // Not an entry.
+      }
+    }
+    files.push({ name, entries: signed });
   }
-  return entries;
+  return files;
+}
+
+/** A wei amount from an entry, or a refusal that says which entry could not be read. */
+function wei(amount: unknown, entry: AuditEntry, where: string): bigint {
+  if (amount === undefined) return 0n;
+  if (typeof amount === "string" && /^\d{1,78}$/.test(amount)) return BigInt(amount);
+  throw new PolicyRefusal(
+    `The audit log ${where} has an entry (seq ${String(entry.seq)}) whose amount cannot be read, so ` +
+      "the signing tools cannot tell what was spent today and sign nothing until the person running " +
+      "the server moves that file away. Nothing was signed or sent.",
+    "audit_unreadable",
+  );
 }
 
 /**
- * What a set of entries spent on one chain from one address, in wei: for each
- * signed transaction, the AVAX it sent plus the fee it paid once mined, or the
- * most it could pay while no receipt says otherwise. One the node rejected
- * spent nothing.
+ * What a set of entries, from one file, spent on one chain from one address,
+ * in wei: for each signed transaction, the AVAX it sent plus the fee it paid
+ * once mined, or the most it could pay while no receipt says otherwise. One the
+ * node rejected spent nothing, and one that reverted sent nothing and paid its
+ * fee. `where` names the file in a refusal.
  */
 export function spent(
   entries: readonly AuditEntry[],
   chainId: number,
   signer: string,
   since?: string,
+  where = "of this server",
 ): bigint {
   const who = signer.toLowerCase();
   const mine = entries.filter(
@@ -271,8 +337,10 @@ export function spent(
     if (entry.event !== "signed") continue;
     const after = outcome.get(entry.txHash as string);
     if (after?.event === "rejected") continue;
-    const fee = after?.event === "mined" && after.fee !== undefined ? after.fee : entry.maxFee;
-    total += BigInt(entry.value ?? "0") + BigInt(fee ?? "0");
+    const mined = after?.event === "mined" && after.fee !== undefined ? after : undefined;
+    const fee = mined ? wei(mined.fee, mined, where) : wei(entry.maxFee, entry, where);
+    const sent = mined?.status === "reverted" ? 0n : wei(entry.value, entry, where);
+    total += sent + fee;
   }
   return total;
 }
