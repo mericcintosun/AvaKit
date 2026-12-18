@@ -170,6 +170,65 @@ describe("on Fuji with no key configured", () => {
     expect(time.sleeps.filter((ms) => ms === 1000)).toHaveLength(5);
   });
 
+  it("sends the same transaction again while the node it reaches has not seen the drip yet", async () => {
+    // The daily Fuji run of 2026-12-05: the balance read showed the drip, and
+    // the broadcast, two seconds later, reached a node that still had 0.
+    const broadcasts: string[] = [];
+    net.fuji.override("eth_sendRawTransaction", async ([raw]) => {
+      broadcasts.push(String(raw));
+      if (broadcasts.length <= 2) {
+        throw {
+          code: -32000,
+          message:
+            "insufficient funds for gas * price + value: balance 0, tx cost 276726942, overshot 276726942",
+        };
+      }
+      return net.fuji.accept(raw as `0x${string}`);
+    });
+    const result = await deploy();
+    expect(result.isError).toBe(false);
+    expect(broadcasts).toHaveLength(3);
+    // The same signed bytes every time: one transaction, never a second one.
+    expect(new Set(broadcasts).size).toBe(1);
+    expect(net.fuji.sent).toHaveLength(1);
+    expect(net.faucet.requests).toHaveLength(1);
+    expect(stderr.join("")).toContain("does not see the wallet's funds yet");
+  });
+
+  it("stops repeating that broadcast after ten seconds, and says nothing was sent", async () => {
+    let broadcasts = 0;
+    net.fuji.override("eth_sendRawTransaction", () => {
+      broadcasts += 1;
+      throw { code: -32000, message: "insufficient funds for gas * price + value: balance 0" };
+    });
+    // The wallet is funded first: the drip is what makes the refusal look like a lagging node.
+    const wallet = await sessionAddress();
+    net.fuji.setBalance(wallet, 10n ** 17n);
+    const started = time.now;
+    const result = await deploy();
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Avalanche Fuji rejected this deployment, so nothing was sent: insufficient funds for gas * " +
+        "price + value: balance 0",
+    );
+    // Once at once, then once a second for ten seconds.
+    expect(broadcasts).toBe(11);
+    expect(time.now - started).toBeGreaterThanOrEqual(10_000);
+    expect(time.now - started).toBeLessThan(12_000);
+    expect(net.fuji.sent).toEqual([]);
+  });
+
+  it("does not repeat a broadcast the node refuses for another reason", async () => {
+    let broadcasts = 0;
+    net.fuji.override("eth_sendRawTransaction", () => {
+      broadcasts += 1;
+      throw { code: -32000, message: "transaction underpriced" };
+    });
+    const result = await deploy();
+    expect(result.isError).toBe(true);
+    expect(broadcasts).toBe(1);
+  });
+
   it("gives up after about thirty seconds when the drip does not arrive, and sends nothing", async () => {
     net.faucet.arrivalDelay = Number.POSITIVE_INFINITY;
     const started = time.now;

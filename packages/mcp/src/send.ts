@@ -58,6 +58,15 @@ const FUNDS_POLL_MS = 1_000;
  */
 const STATE_READS = 6;
 const STATE_INTERVAL_MS = 400;
+/**
+ * How long a broadcast the node refuses for "insufficient funds" is repeated,
+ * once a second, after this process read a balance that covers it. A public RPC
+ * URL is served by several nodes: the drip can be in the balance one of them
+ * reported and not yet in the state of the one the broadcast reaches. The
+ * daily Fuji run failed that way on 2026-12-05, two seconds after the drip.
+ */
+export const LAGGING_NODE_WAIT_MS = 10_000;
+const LAGGING_NODE_POLL_MS = 1_000;
 
 export interface Outgoing {
   /** What to call it in a message. */
@@ -344,6 +353,42 @@ export async function codeExists(
   return false;
 }
 
+/** Whether the node itself answered, rather than the connection failing. */
+function nodeAnswered(error: unknown): boolean {
+  return (
+    error instanceof BaseError && error.walk((cause) => cause instanceof RpcRequestError) !== null
+  );
+}
+
+/**
+ * Broadcast a signed transaction. A refusal for insufficient funds is repeated
+ * for up to LAGGING_NODE_WAIT_MS, because the funds were already seen (see
+ * `ensureFunds`): the node that refused is behind the one that was read. The
+ * same signed bytes go out every time, so this cannot send a second
+ * transaction; a copy the node already holds is answered "already known",
+ * which the caller recognises. Every other error is thrown at once.
+ */
+async function broadcast(client: PublicClient, chain: AvaChain, serialized: Hex): Promise<void> {
+  const started = clock.now();
+  let logged = false;
+  for (;;) {
+    try {
+      await client.sendRawTransaction({ serializedTransaction: serialized });
+      return;
+    } catch (error) {
+      const lagging = nodeAnswered(error) && /insufficient funds/i.test(reasonOf(error));
+      if (!lagging || clock.now() - started >= LAGGING_NODE_WAIT_MS) throw error;
+      if (!logged) {
+        log(
+          `the ${chain.name} node does not see the wallet's funds yet; sending the same transaction again for up to ${LAGGING_NODE_WAIT_MS / 1000} seconds.`,
+        );
+        logged = true;
+      }
+      await clock.sleep(LAGGING_NODE_POLL_MS);
+    }
+  }
+}
+
 async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Promise<Sent> {
   const client = getPublicClient(chain);
   const { kind, to, data } = outgoing;
@@ -400,7 +445,7 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
   const hash = keccak256(serialized);
 
   try {
-    await client.sendRawTransaction({ serializedTransaction: serialized });
+    await broadcast(client, chain, serialized);
   } catch (error) {
     // The node may have it all the same: the answer to a broadcast can be lost
     // on the way back, and a second copy of a transaction is answered "already
@@ -412,9 +457,7 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
       // transaction — unless what it said is that it had seen it before, and
       // it could not then be asked. A connection that failed says nothing.
       const rejected =
-        error instanceof BaseError &&
-        error.walk((cause) => cause instanceof RpcRequestError) !== null &&
-        !(has === undefined && /already known|nonce too low/i.test(said));
+        nodeAnswered(error) && !(has === undefined && /already known|nonce too low/i.test(said));
       throw new ToolError(
         rejected
           ? `${chain.name} rejected this ${kind}, so nothing was sent: ${said}`
