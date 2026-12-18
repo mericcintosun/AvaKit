@@ -27,6 +27,13 @@ describe("invocation", () => {
     expect(invocation(["--Version"])).toBe("serve");
     expect(invocation(["-vh"])).toBe("serve");
     expect(invocation([""])).toBe("serve");
+    // "audit" only in the first place.
+    expect(invocation(["--stdio", "audit"])).toBe("serve");
+  });
+
+  it("checks an audit log for audit, as the first argument", () => {
+    expect(invocation(["audit", "log.jsonl"])).toBe("audit");
+    expect(invocation(["audit", "--version"])).toBe("audit");
   });
 
   it("lets the first flag it knows decide, wherever it stands", () => {

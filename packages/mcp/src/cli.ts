@@ -7,7 +7,7 @@
  */
 
 /** What a command line asks for. */
-export type Invocation = "version" | "help" | "serve";
+export type Invocation = "version" | "help" | "audit" | "serve";
 
 /**
  * Read the arguments after the script name. The first `--version`/`-v` or
@@ -15,6 +15,8 @@ export type Invocation = "version" | "help" | "serve";
  * server, as every argument did before these two existed.
  */
 export function invocation(args: readonly string[]): Invocation {
+  // `avakit-mcp audit <file>` checks an audit log against the chain (policy/replay.ts).
+  if (args[0] === "audit") return "audit";
   for (const arg of args) {
     if (arg === "--version" || arg === "-v") return "version";
     if (arg === "--help" || arg === "-h") return "help";
@@ -100,6 +102,7 @@ export function helpText(version: string): string {
     "  avakit-mcp             Start the server on stdio (what a client runs)",
     "  avakit-mcp --version   Print the version and exit (-v)",
     "  avakit-mcp --help      Print this text and exit (-h)",
+    "  avakit-mcp audit FILE  Check an audit log file (~/.avakit/audit) against the chain, and exit",
     "",
     "Add it to a client",
     "  Claude Code:",

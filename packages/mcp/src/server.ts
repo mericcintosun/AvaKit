@@ -753,7 +753,7 @@ server.registerTool(
   {
     title: "Agent activity (audit log)",
     description:
-      "Read-only. What deploy_contract and write_contract did in this server session, from its audit log: every transaction they decided about (refused by a limit, declined or confirmed by a person, signed, mined, rejected by the node), newest last, with what each wallet has spent this session and today (UTC), and the limits in force. The log is a file on this machine with one JSON line per entry, each chained to the one before by its SHA-256 hash, so a line changed or removed afterwards is detected: `intact` says whether this session's file still checks out.",
+      "Read-only. What deploy_contract and write_contract did in this server session, from its audit log: every transaction they decided about (refused by a limit, declined or confirmed by a person, signed, mined, rejected by the node), newest last, with what each wallet has spent this session and today (UTC), and the limits in force. The log is a file on this machine with one JSON line per entry, each chained to the one before by its SHA-256 hash, so a line changed or removed afterwards is detected: `intact` says whether this session's file still checks out. A person can check a file against the chain with `npx @avakit/mcp audit <file>`.",
     inputSchema: z
       .object({
         last: z

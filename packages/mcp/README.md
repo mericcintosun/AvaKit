@@ -290,7 +290,15 @@ Every decision the two signing tools make is written to a file before anything g
 
 The files are in `~/.avakit/audit`, or the folder `AVAKIT_AUDIT_DIR` names: one per server process, `<start time>-<process id>.jsonl`, with one JSON object per line. They hold addresses, transaction hashes, amounts, function signatures and the messages the tools returned, and never a key or a call's arguments.
 
-Each entry carries the SHA-256 hash of the one before it (`prev`) and its own (`hash`, of the entry without that field). A line changed, removed or moved afterwards breaks every hash after it. That shows the file is the record this server wrote, in its order; it does not stop someone who can write files from writing a whole new one. `agent_activity` returns the latest entries, whether the file still checks out, what each wallet has spent this session and today, and the limits in force.
+Each entry carries the SHA-256 hash of the one before it (`prev`) and its own (`hash`, of the entry without that field). A line changed, removed or moved afterwards breaks every hash after it. That shows the file is the record this server wrote, in its order; it does not stop someone who can write files from writing a whole new one. For that, check the file against the chain:
+
+```bash
+npx @avakit/mcp audit ~/.avakit/audit/2026-12-19T10-00-00-000Z-4242.jsonl
+```
+
+It checks the hashes, then reads every transaction the file names back from Fuji or the C-Chain and compares the signing address, the contract, the nonce and the value, and for a mined transaction its status, block and fee. A transaction the log says the node rejected must not be on the chain. It prints what does not match and exits with `1`, or with `0` when everything matches. It signs and sends nothing.
+
+`agent_activity` returns the latest entries, whether the file still checks out, what each wallet has spent this session and today, and the limits in force.
 
 ## Scaffolding
 
