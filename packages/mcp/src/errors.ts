@@ -19,6 +19,24 @@ export class ToolError extends Error {
   override name = "ToolError";
 }
 
+/**
+ * A transaction a limit or a person refused, before anything was signed. The
+ * signing tools write one into the audit log (policy/audit.ts) under `rule`:
+ * which limit it was, in a word a program can count.
+ */
+export class PolicyRefusal extends ToolError {
+  override name = "PolicyRefusal";
+  /** Set once an entry for it is in the audit log, so it is not written twice. */
+  recorded = false;
+
+  constructor(
+    message: string,
+    readonly rule: string,
+  ) {
+    super(message);
+  }
+}
+
 /** Longest reason passed on from a library or a server. Enough for a sentence, not for a dump. */
 const MAX_REASON = 400;
 

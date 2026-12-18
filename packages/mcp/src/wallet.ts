@@ -18,7 +18,9 @@
  * which checks the transaction against those rules at the moment of signing, so
  * a path that forgets a rule further up still cannot get a signature past it.
  * Both also hold every transaction to the server's write limits (limits.ts):
- * the contracts a call may go to, and the AVAX one transaction may send.
+ * the contracts a call may go to, and the AVAX one transaction may send; and
+ * to the limits of policy/ that need no memory of earlier transactions: the
+ * functions a call may use, and the most it may pay in fees.
  */
 
 import { type AvaChain, isMainnet } from "@avakit/core";
@@ -28,6 +30,7 @@ import { ToolError } from "./errors.js";
 import { mainnetOpenedByOperator } from "./guards.js";
 import { assertCallAllowed, assertValueAllowed } from "./limits.js";
 import { log } from "./log.js";
+import { assertFeeAllowed, assertMethodAllowed } from "./policy/authorize.js";
 
 /** Avalanche Fuji, the one chain the session test wallet signs for. */
 export const FUJI_CHAIN_ID = 43113;
@@ -91,8 +94,12 @@ function sessionAccount(): PrivateKeyAccount {
  * holds when a path forgot that. A creation has no `to`, and goes to no contract.
  */
 function assertWithinLimits(chain: AvaChain, transaction: UnsignedTransaction): void {
-  if (transaction.to !== undefined) assertCallAllowed(chain, transaction.to);
+  if (transaction.to !== undefined) {
+    assertCallAllowed(chain, transaction.to);
+    assertMethodAllowed(chain, transaction.to, transaction.data);
+  }
   assertValueAllowed(chain, transaction.value);
+  assertFeeAllowed(chain, transaction.gas, transaction.maxFeePerGas);
 }
 
 function sessionSigner(chain: AvaChain): Signer {

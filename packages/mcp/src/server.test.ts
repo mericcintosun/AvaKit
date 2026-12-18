@@ -32,13 +32,15 @@ const TOOLS = [
   "scaffold_app",
   "wallet_status",
   "write_contract",
-];
+]
+  .concat("agent_activity")
+  .sort();
 
 /** The tools that put a signature on something. */
 const SIGNING_TOOLS = ["deploy_contract", "write_contract"];
 
 describe("the tool surface", () => {
-  it("exposes exactly the eight documented tools", async () => {
+  it("exposes exactly the nine documented tools", async () => {
     const { tools } = await mcp.client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS);
     for (const tool of tools) {
@@ -152,19 +154,27 @@ describe("the documentation", () => {
     // variable the source reads (`env.AVAKIT_X`, or a name kept in a string
     // constant) now has to appear in the README too — whichever source file
     // reads it, so a new module cannot bring an undocumented one with it.
-    const sources = readdirSync(new URL(".", import.meta.url)).filter(
-      (file) => file.endsWith(".ts") && !file.endsWith(".test.ts"),
-    );
+    const sources = readdirSync(new URL(".", import.meta.url), { recursive: true })
+      .map(String)
+      .filter(
+        (file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.startsWith("testing"),
+      );
     expect(sources).toEqual(expect.arrayContaining(["server.ts", "guards.ts", "wallet.ts"]));
     const source = sources.map((file) => read(`./${file}`)).join("\n");
     const reads = source.matchAll(/(?:\benv\.|["'])(AVAKIT_[A-Z][A-Z_]*[A-Z])\b/g);
     const variables = [...new Set([...reads].map((match) => match[1]))].sort();
     expect(variables).toEqual([
       "AVAKIT_ALLOW_MAINNET",
+      "AVAKIT_AUDIT_DIR",
+      "AVAKIT_CONFIRM_ABOVE",
       "AVAKIT_DEPLOYER_KEY",
       "AVAKIT_FAUCET_URL",
+      "AVAKIT_MAX_FEE",
+      "AVAKIT_MAX_SPEND_DAY",
+      "AVAKIT_MAX_SPEND_SESSION",
       "AVAKIT_MAX_VALUE",
       "AVAKIT_MCP_ROOT",
+      "AVAKIT_METHOD_ALLOWLIST",
       "AVAKIT_TEST_WALLET",
       "AVAKIT_WRITE_ALLOWLIST",
     ]);

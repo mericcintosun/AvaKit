@@ -35,7 +35,7 @@
 
 import type { AvaChain } from "@avakit/core";
 import { type Address, formatEther, getAddress, isAddress, parseEther } from "viem";
-import { ToolError } from "./errors.js";
+import { PolicyRefusal, ToolError } from "./errors.js";
 import { ADDRESS_RE } from "./guards.js";
 
 /** Comma-separated addresses `write_contract` may call besides this session's deployments, or `*`. */
@@ -133,10 +133,11 @@ export function assertCallAllowed(
   const allowlist = writeAllowlist(env);
   if (allowlist.any) return;
   if (allowlist.addresses.has(address.toLowerCase()) || deployedHere(chain.id, address)) return;
-  throw new ToolError(
+  throw new PolicyRefusal(
     `Refusing to call ${getAddress(address)} on ${chain.name}: write_contract calls only the ` +
       `contracts this server deployed in this session and the ones ${WRITE_ALLOWLIST_ENV} lists in ` +
       `the server environment, which only the person running the server can change. ${NOTHING_SENT}`,
+    "contract_allowlist",
   );
 }
 
@@ -152,9 +153,10 @@ export function assertValueAllowed(
   const source = env[MAX_VALUE_ENV]?.trim()
     ? `which ${MAX_VALUE_ENV} sets in the server environment`
     : `the default while ${MAX_VALUE_ENV} is not set in the server environment`;
-  throw new ToolError(
+  throw new PolicyRefusal(
     `Refusing to send ${formatEther(value)} ${symbol} with this call: one deploy_contract or ` +
       `write_contract call sends at most ${formatEther(limit)} ${symbol}, ${source}, and only the ` +
       `person running the server can change it. ${NOTHING_SENT}`,
+    "max_value",
   );
 }

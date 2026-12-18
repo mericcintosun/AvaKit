@@ -194,6 +194,7 @@ describe("the built server, started where only create-avalanche-app resolves", (
     const listed = await mcp.request("tools/list");
     const tools = listed.result?.tools as { name: string; inputSchema: { type: string } }[];
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "agent_activity",
       "deploy_contract",
       "estimate_gas",
       "get_context",

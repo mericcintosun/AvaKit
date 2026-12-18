@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { type AvaChain, isMainnet } from "@avakit/core";
 import { assertSafeProjectName } from "create-avalanche-app/api";
+import { PolicyRefusal } from "./errors.js";
 
 /**
  * Upper bounds for MCP tool inputs. The schemas used to accept `z.array(z.any())`
@@ -41,13 +42,14 @@ export function assertMainnetAllowed(
       ? `Refusing to deploy to ${chain.name} (mainnet)`
       : `Refusing to send a transaction on ${chain.name} (mainnet)`;
   if (!confirm) {
-    throw new Error(`${refusing} without confirm:true.`);
+    throw new PolicyRefusal(`${refusing} without confirm:true.`, "mainnet_confirm");
   }
   if (!mainnetOpenedByOperator()) {
-    throw new Error(
+    throw new PolicyRefusal(
       `${refusing}: set AVAKIT_ALLOW_MAINNET=1 in the ` +
         `server environment to allow mainnet ${action === "deploy" ? "deploys" : "transactions"}. ` +
         "This out-of-band gate cannot be set by a tool caller.",
+      "mainnet_gate",
     );
   }
 }

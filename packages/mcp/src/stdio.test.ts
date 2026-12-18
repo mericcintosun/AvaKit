@@ -126,6 +126,7 @@ describe("the server on stdio", () => {
     const listed = await request(2, "tools/list");
     const tools = listed.result?.tools as { name: string }[];
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "agent_activity",
       "deploy_contract",
       "estimate_gas",
       "get_context",

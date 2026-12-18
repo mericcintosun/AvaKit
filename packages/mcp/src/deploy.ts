@@ -121,6 +121,8 @@ export async function deployContract(
     getContractAddress({ from: signer.address, nonce: BigInt(nonce) });
   const sent = await send(chain, signer, {
     kind: "deployment",
+    tool: "deploy_contract",
+    method: "deployment",
     data,
     abi: request.abi,
     onSigned: ({ nonce }) => recordDeployment(chain.id, contractAt(nonce)),

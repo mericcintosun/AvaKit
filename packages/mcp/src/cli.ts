@@ -31,6 +31,10 @@ export const TOOL_SUMMARIES: readonly (readonly [name: string, summary: string])
   ["deploy_contract", "Deploy a compiled contract (Fuji by default; mainnet is gated)"],
   ["write_contract", "Send a state-changing contract call, for example mint"],
   ["wallet_status", "Show which wallet would sign on a chain, and its balance"],
+  [
+    "agent_activity",
+    "Show what the signing tools did, from the audit log, and the limits in force",
+  ],
   ["get_context", "Return AvaKit and Avalanche coding context and doc links"],
 ];
 
@@ -48,15 +52,33 @@ export const ENVIRONMENT_SUMMARIES: readonly (readonly [name: string, summary: s
   ],
   [
     "AVAKIT_WRITE_ALLOWLIST",
-    "Contracts write_contract may call besides this session's deploys (comma-separated; * for any)",
+    "Contracts write_contract may call besides this session's deploys (comma list; * for any)",
   ],
   [
     "AVAKIT_MAX_VALUE",
     "Most AVAX one deploy_contract or write_contract call may send (default 0.1)",
   ],
+  ["AVAKIT_MAX_FEE", "Most AVAX one transaction may pay in network fees (default 0.1)"],
+  [
+    "AVAKIT_MAX_SPEND_DAY",
+    "Most AVAX a wallet may spend on a chain in a UTC day, sends and fees (default 1)",
+  ],
+  [
+    "AVAKIT_MAX_SPEND_SESSION",
+    "Most AVAX this server may spend on a chain while it runs (unset: none)",
+  ],
+  [
+    "AVAKIT_METHOD_ALLOWLIST",
+    "Functions write_contract may call, as signatures such as mint() (comma list; unset: any)",
+  ],
+  [
+    "AVAKIT_CONFIRM_ABOVE",
+    "Ask a person through the client above this many AVAX (unset: every mainnet transaction)",
+  ],
+  ["AVAKIT_AUDIT_DIR", "Where the audit log is written (default ~/.avakit/audit)"],
   [
     "AVAKIT_MCP_ROOT",
-    "Where scaffold_app creates projects and artifactPath is read, instead of the working directory",
+    "Where scaffold_app creates projects and artifactPath reads, instead of the working directory",
   ],
 ];
 

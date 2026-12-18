@@ -1,0 +1,285 @@
+/**
+ * The audit log: every transaction the signing tools decided about, in the
+ * order they decided, in a file a person can read and a program can check.
+ *
+ * One file per server process, `<start time>-<pid>.jsonl` in AVAKIT_AUDIT_DIR
+ * (`~/.avakit/audit` while it is not set), one JSON object per line. A file
+ * per process because two servers can run at once (two clients, two windows)
+ * and a chain of hashes cannot be shared between two writers without a lock.
+ *
+ * Each entry carries the hash of the one before it (`prev`, sixty-four zeros
+ * for the first) and its own `hash`: SHA-256 of the entry's JSON without the
+ * `hash` field. An entry changed, removed or put in another place breaks every
+ * hash after it, which `verifyAudit` finds. That proves the file is the order
+ * of events this process wrote; it does not stop someone who can write the
+ * file from writing a whole new one. What each entry claims about the chain
+ * is checked against the chain itself by `avakit-mcp audit` (replay.ts).
+ *
+ * What goes in: what was decided and why, the chain, the signing address, the
+ * contract and function, the AVAX the transaction sends and the most it may pay
+ * in fees, and the transaction's hash and outcome. Never a key, never an
+ * argument's value beyond the function's signature.
+ *
+ * A transaction is not sent unless its entry was written first (send.ts): a
+ * log that cannot be written refuses the transaction rather than leave a gap.
+ */
+
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { clock } from "../time.js";
+
+/** Where the audit files go instead of ~/.avakit/audit. */
+export const AUDIT_DIR_ENV = "AVAKIT_AUDIT_DIR";
+/** The `prev` of a file's first entry. */
+export const GENESIS = "0".repeat(64);
+/** Longest reason kept in an entry. */
+const MAX_REASON = 400;
+
+/**
+ * What happened, one word:
+ *   • refused: a limit said no, before anything was signed (`rule` says which);
+ *   • declined: a person was asked and said no, or could not be asked;
+ *   • confirmed: a person was asked and said yes;
+ *   • signed: signed and about to be broadcast (its hash is known already);
+ *   • mined: in a block, with `status` and the fee it paid;
+ *   • rejected: the node refused it, so it was not sent;
+ *   • unconfirmed: sent, or possibly sent, with no receipt yet.
+ */
+export type AuditEvent =
+  | "refused"
+  | "declined"
+  | "confirmed"
+  | "signed"
+  | "mined"
+  | "rejected"
+  | "unconfirmed";
+
+export interface AuditFields {
+  event: AuditEvent;
+  /** The tool the call came in through. */
+  tool?: string;
+  chainId: number;
+  chain: string;
+  /** The address that signs, or would have signed. */
+  signer?: string;
+  source?: "session" | "env";
+  /** The contract called. Null for a deployment. */
+  to?: string | null;
+  /** The function's signature, e.g. `mint()`, or `deployment`. */
+  method?: string;
+  /** Wei sent with the transaction. */
+  value?: string;
+  /** The most wei the transaction may pay in fees: gas × max fee per gas. */
+  maxFee?: string;
+  /** The wei it did pay, once mined. */
+  fee?: string;
+  txHash?: string;
+  nonce?: number;
+  status?: "success" | "reverted";
+  block?: string;
+  /** The limit that refused it. */
+  rule?: string;
+  /** What the caller was told, in one line. */
+  reason?: string;
+}
+
+export interface AuditEntry extends AuditFields {
+  /** Position in the file, from 1. */
+  seq: number;
+  /** ISO 8601, UTC. */
+  time: string;
+  prev: string;
+  hash: string;
+}
+
+/** The directory AVAKIT_AUDIT_DIR names, or ~/.avakit/audit. */
+export function auditDir(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env[AUDIT_DIR_ENV]?.trim();
+  return configured ? path.resolve(configured) : path.join(os.homedir(), ".avakit", "audit");
+}
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/** The hash an entry should have: of its JSON, `hash` left out, keys in the order written. */
+export function hashOf(entry: Omit<AuditEntry, "hash"> & { hash?: string }): string {
+  const { hash: _hash, ...rest } = entry;
+  return sha256(JSON.stringify(rest));
+}
+
+function oneLine(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > MAX_REASON ? `${flat.slice(0, MAX_REASON)}…` : flat;
+}
+
+/** This process's log. Started on the first entry, in the directory the environment named then. */
+export class AuditLog {
+  readonly dir: string;
+  readonly file: string;
+  private readonly written: AuditEntry[] = [];
+
+  constructor(dir: string, startedAt: number = clock.now()) {
+    this.dir = dir;
+    const stamp = new Date(startedAt).toISOString().replace(/[:.]/g, "-");
+    this.file = path.join(dir, `${stamp}-${process.pid}.jsonl`);
+  }
+
+  /** Every entry this process wrote, oldest first. */
+  entries(): readonly AuditEntry[] {
+    return this.written;
+  }
+
+  /**
+   * Append an entry and return it. Throws when the file cannot be written; the
+   * entry then counts as not written, and the next one chains to the last that was.
+   */
+  record(fields: AuditFields): AuditEntry {
+    const last = this.written.at(-1);
+    const unhashed = {
+      seq: (last?.seq ?? 0) + 1,
+      time: new Date(clock.now()).toISOString(),
+      ...fields,
+      ...(fields.reason === undefined ? {} : { reason: oneLine(fields.reason) }),
+      prev: last?.hash ?? GENESIS,
+    };
+    const entry: AuditEntry = { ...unhashed, hash: hashOf(unhashed) };
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    this.written.push(entry);
+    return entry;
+  }
+}
+
+let current: AuditLog | undefined;
+
+/**
+ * This process's log. A new one starts when AVAKIT_AUDIT_DIR names another
+ * directory than the current log's, which only a test does: the server's
+ * environment does not change while it runs.
+ */
+export function auditLog(env: NodeJS.ProcessEnv = process.env): AuditLog {
+  const dir = auditDir(env);
+  if (current?.dir !== dir) current = new AuditLog(dir);
+  return current;
+}
+
+export type Verified =
+  | { ok: true; entries: AuditEntry[] }
+  | { ok: false; line: number; why: string; entries: AuditEntry[] };
+
+/**
+ * Check a file's lines: each one an entry, numbered from 1, chained to the one
+ * before, and hashed as written. `entries` holds the ones read before the
+ * first problem.
+ */
+export function verifyAudit(text: string): Verified {
+  const entries: AuditEntry[] = [];
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  let prev = GENESIS;
+  for (const [index, line] of lines.entries()) {
+    const at = index + 1;
+    let entry: AuditEntry;
+    try {
+      entry = JSON.parse(line) as AuditEntry;
+    } catch {
+      return { ok: false, line: at, why: "it is not JSON", entries };
+    }
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      return { ok: false, line: at, why: "it is not an entry", entries };
+    }
+    if (entry.seq !== at) {
+      return { ok: false, line: at, why: `its seq is ${String(entry.seq)}, not ${at}`, entries };
+    }
+    if (entry.prev !== prev) {
+      return {
+        ok: false,
+        line: at,
+        why: "its prev is not the hash of the line before it: a line was changed, removed or moved",
+        entries,
+      };
+    }
+    if (entry.hash !== hashOf(entry)) {
+      return {
+        ok: false,
+        line: at,
+        why: "its hash does not match its contents: it was changed",
+        entries,
+      };
+    }
+    entries.push(entry);
+    prev = entry.hash;
+  }
+  return { ok: true, entries };
+}
+
+/**
+ * Every entry in the other audit files of `dir` (not `except`), as far as each
+ * file reads cleanly. Files that cannot be read are skipped: they are other
+ * processes' records, and one bad file should not stop this server.
+ */
+export function otherEntries(dir: string, except: string): AuditEntry[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const entries: AuditEntry[] = [];
+  for (const name of names) {
+    const file = path.join(dir, name);
+    if (!name.endsWith(".jsonl") || file === except) continue;
+    try {
+      entries.push(...verifyAudit(readFileSync(file, "utf8")).entries);
+    } catch {
+      // Unreadable: skipped.
+    }
+  }
+  return entries;
+}
+
+/**
+ * What a set of entries spent on one chain from one address, in wei: for each
+ * signed transaction, the AVAX it sent plus the fee it paid once mined, or the
+ * most it could pay while no receipt says otherwise. One the node rejected
+ * spent nothing.
+ */
+export function spent(
+  entries: readonly AuditEntry[],
+  chainId: number,
+  signer: string,
+  since?: string,
+): bigint {
+  const who = signer.toLowerCase();
+  const mine = entries.filter(
+    (entry) =>
+      entry.chainId === chainId &&
+      entry.signer?.toLowerCase() === who &&
+      entry.txHash !== undefined &&
+      (since === undefined || entry.time >= since),
+  );
+  const outcome = new Map<string, AuditEntry>();
+  for (const entry of mine) {
+    if (entry.event === "mined" || entry.event === "rejected")
+      outcome.set(entry.txHash as string, entry);
+  }
+  let total = 0n;
+  for (const entry of mine) {
+    if (entry.event !== "signed") continue;
+    const after = outcome.get(entry.txHash as string);
+    if (after?.event === "rejected") continue;
+    const fee = after?.event === "mined" && after.fee !== undefined ? after.fee : entry.maxFee;
+    total += BigInt(entry.value ?? "0") + BigInt(fee ?? "0");
+  }
+  return total;
+}
+
+/** Midnight UTC of the day `now` falls in, as the ISO string entries compare against. */
+export function startOfDay(now: number = clock.now()): string {
+  const day = new Date(now);
+  day.setUTCHours(0, 0, 0, 0);
+  return day.toISOString();
+}

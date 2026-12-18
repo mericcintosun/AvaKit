@@ -33,6 +33,8 @@ import {
 import { reasonOf, revertReason, ToolError } from "./errors.js";
 import { requestDrip } from "./faucet.js";
 import { log } from "./log.js";
+import { AUDIT_DIR_ENV, auditLog } from "./policy/audit.js";
+import { authorize, described, note, type Proposal } from "./policy/authorize.js";
 import { clock } from "./time.js";
 import {
   DEPLOYER_KEY_ENV,
@@ -71,6 +73,10 @@ const LAGGING_NODE_POLL_MS = 1_000;
 export interface Outgoing {
   /** What to call it in a message. */
   kind: "deployment" | "transaction";
+  /** The tool it came in through, for the audit log. */
+  tool: string;
+  /** The function's signature, e.g. `mint()`, or `deployment`: for the audit log and a person's question. */
+  method: string;
   /** Absent for a contract creation. */
   to?: Address;
   data: Hex;
@@ -390,6 +396,15 @@ async function broadcast(client: PublicClient, chain: AvaChain, serialized: Hex)
 }
 
 async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Promise<Sent> {
+  // The session test wallet exists for Fuji, and resolveSigner hands it out for
+  // nothing else. Asked first, so that such a pairing gets this answer and not
+  // a limit's or a person's question.
+  if (signer.source === "session" && chain.id !== FUJI_CHAIN_ID) {
+    throw new ToolError(
+      `The session test wallet is funded and used on Avalanche Fuji (chain ${FUJI_CHAIN_ID}) only, ` +
+        `not on ${chain.name}. Nothing was sent.`,
+    );
+  }
   const client = getPublicClient(chain);
   const { kind, to, data } = outgoing;
   const value = outgoing.value ?? 0n;
@@ -423,6 +438,24 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
     client.estimateFeesPerGas(),
   );
 
+  // Whether it may be signed at all, before the faucet is asked for anything:
+  // the server's limits, and a person's confirmation where they ask for one.
+  // A refusal is in the audit log when it is thrown.
+  const proposal: Proposal = {
+    tool: outgoing.tool,
+    kind,
+    chain,
+    signer: { address, source: signer.source },
+    ...(to ? { to } : {}),
+    data,
+    method: outgoing.method,
+    value,
+    gas,
+    maxFeePerGas: fees.maxFeePerGas,
+  };
+  await authorize(proposal);
+  const fields = described(proposal);
+
   // What the node will insist the wallet holds before it takes the transaction.
   const funded = await ensureFunds(client, chain, signer, gas * fees.maxFeePerGas + value, kind);
 
@@ -440,9 +473,19 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
     value,
   };
   const serialized = await signer.signTransaction(unsigned);
-  outgoing.onSigned?.(unsigned);
   // Known before it goes out, so "did the node get it?" has an answer later.
   const hash = keccak256(serialized);
+  // Recorded before it goes out: a transaction the log cannot hold is not sent.
+  try {
+    auditLog().record({ ...fields, event: "signed", txHash: hash, nonce });
+  } catch (error) {
+    throw new ToolError(
+      `This ${kind} was not sent: every transaction is written to the audit log before it goes out, ` +
+        `and ${auditLog().file} could not be written (${reasonOf(error)}). Check that ${AUDIT_DIR_ENV}, ` +
+        "or ~/.avakit/audit while it is not set, is a folder the server can write to. Nothing was sent.",
+    );
+  }
+  outgoing.onSigned?.(unsigned);
 
   try {
     await broadcast(client, chain, serialized);
@@ -458,6 +501,13 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
       // it could not then be asked. A connection that failed says nothing.
       const rejected =
         nodeAnswered(error) && !(has === undefined && /already known|nonce too low/i.test(said));
+      note({
+        ...fields,
+        event: rejected ? "rejected" : "unconfirmed",
+        txHash: hash,
+        nonce,
+        reason: said,
+      });
       throw new ToolError(
         rejected
           ? `${chain.name} rejected this ${kind}, so nothing was sent: ${said}`
@@ -468,12 +518,27 @@ async function sendNow(chain: AvaChain, signer: Signer, outgoing: Outgoing): Pro
     }
   }
 
-  const receipt = await waitForReceipt(
-    client,
-    chain,
-    hash,
-    () => outgoing.whenPending?.(unsigned) ?? "",
-  );
+  let receipt: TransactionReceipt;
+  try {
+    receipt = await waitForReceipt(
+      client,
+      chain,
+      hash,
+      () => outgoing.whenPending?.(unsigned) ?? "",
+    );
+  } catch (error) {
+    note({ ...fields, event: "unconfirmed", txHash: hash, nonce, reason: reasonOf(error) });
+    throw error;
+  }
+  note({
+    ...fields,
+    event: "mined",
+    txHash: hash,
+    nonce,
+    status: receipt.status,
+    block: receipt.blockNumber.toString(),
+    fee: (receipt.gasUsed * receipt.effectiveGasPrice).toString(),
+  });
   lastMined.set(`${chain.id}:${address}`, nonce);
   await settle(client, address, nonce);
   return { hash, receipt, ...(funded ? { funded } : {}) };

@@ -63,7 +63,7 @@ describe("the usage text", () => {
     expect(TOOL_SUMMARIES.map(([name]) => name).sort()).toEqual(
       tools.map((tool) => tool.name).sort(),
     );
-    expect(TOOL_SUMMARIES).toHaveLength(8);
+    expect(TOOL_SUMMARIES).toHaveLength(9);
     for (const [name, summary] of TOOL_SUMMARIES) {
       const lines = help.split("\n").filter((line) => line.startsWith(`  ${name} `));
       expect(lines, name).toHaveLength(1);
@@ -74,13 +74,17 @@ describe("the usage text", () => {
   it("lists exactly the environment variables the server reads", () => {
     // Each is declared once in the source, as `export const …_ENV = "AVAKIT_…"`.
     const src = fileURLToPath(new URL(".", import.meta.url));
-    const declared = readdirSync(src)
-      .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    // Folders included (policy/), but not the test helpers.
+    const declared = readdirSync(src, { recursive: true })
+      .map(String)
+      .filter(
+        (file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.startsWith("testing"),
+      )
       .flatMap((file) => [
         ...readFileSync(path.join(src, file), "utf8").matchAll(/_ENV = "(AVAKIT_[A-Z_]+)"/g),
       ])
       .map((match) => match[1]);
-    expect(declared).toHaveLength(7);
+    expect(declared).toHaveLength(13);
     expect(ENVIRONMENT_SUMMARIES.map(([name]) => name).sort()).toEqual(declared.sort());
     for (const [name] of ENVIRONMENT_SUMMARIES) {
       expect(help.split("\n").filter((line) => line.startsWith(`  ${name} `))).toHaveLength(1);

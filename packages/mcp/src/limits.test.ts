@@ -307,6 +307,10 @@ describe("on a fresh server", () => {
       expect(net.cChain.calls).toEqual([]);
 
       vi.stubEnv("AVAKIT_WRITE_ALLOWLIST", CONTRACT);
+      // A person confirms every mainnet transaction (policy/authorize.ts).
+      const connecting = await import("./testing/connect.js");
+      await mcp.close();
+      mcp = await connecting.connect({ person: connecting.approves });
       const listed = await mint(CONTRACT, { chain: "c-chain", confirm: true });
       expect(listed.isError).toBe(false);
       expect(net.cChain.sent).toHaveLength(1);
@@ -358,6 +362,8 @@ describe("on a fresh server", () => {
 
     it("sends what AVAKIT_MAX_VALUE allows, and with 0 nothing at all", async () => {
       vi.stubEnv("AVAKIT_MAX_VALUE", "1.5");
+      // More than the default of 1 AVAX a day: that limit is policy.test.ts's.
+      vi.stubEnv("AVAKIT_MAX_SPEND_DAY", "10");
       expect((await buy(parseEther("1.5"))).isError).toBe(false);
       expect((await buy(parseEther("1.5") + 1n)).text).toBe(
         refusedValue("1.500000000000000001", "1.5", "env"),
@@ -462,11 +468,19 @@ describe("on a fresh server", () => {
       net.fuji.setCode(CONTRACT);
       const signer = wallets.resolveSigner(fuji, { AVAKIT_DEPLOYER_KEY: key });
       await expect(
-        sending.send(fuji, signer, { kind: "transaction", to: CONTRACT, data: "0x1249c58b" }),
+        sending.send(fuji, signer, {
+          kind: "transaction",
+          tool: "write_contract",
+          method: "mint()",
+          to: CONTRACT,
+          data: "0x1249c58b",
+        }),
       ).rejects.toThrow(refusedCall(CONTRACT));
       await expect(
         sending.send(fuji, signer, {
           kind: "transaction",
+          tool: "write_contract",
+          method: "buy()",
           to: CONTRACT,
           data: "0xa6f2ae3a",
           value: AVAX,
@@ -476,6 +490,8 @@ describe("on a fresh server", () => {
       await expect(
         sending.send(fuji, signer, {
           kind: "transaction",
+          tool: "write_contract",
+          method: "buy()",
           to: CONTRACT,
           data: "0xa6f2ae3a",
           value: AVAX,
@@ -494,7 +510,8 @@ describe("on a fresh server", () => {
       expect(write?.description).toContain(
         "It calls only a contract this server deployed in this session (with deploy_contract, on " +
           "the same chain) or one whose address AVAKIT_WRITE_ALLOWLIST lists in the server's " +
-          "environment (AVAKIT_WRITE_ALLOWLIST=* allows any), and sends at most AVAKIT_MAX_VALUE " +
+          "environment (AVAKIT_WRITE_ALLOWLIST=* allows any), only the functions " +
+          "AVAKIT_METHOD_ALLOWLIST lists when it is set, and sends at most AVAKIT_MAX_VALUE " +
           `AVAX with a call (${DEFAULT_MAX_VALUE} when it is not set).`,
       );
       const options = write?.inputSchema.properties as Record<string, { description?: string }>;
@@ -525,7 +542,7 @@ describe("on a fresh server", () => {
         "Nothing was signed or sent.",
         "an injected agent can write files too",
         "forgotten when the server stops",
-        "no daily limit",
+        "add a limit per day",
         // Where the limits stop: what an operator has to know before relying on them.
         "not in a project file an agent can edit",
         "listing one for Fuji also allows it on mainnet",

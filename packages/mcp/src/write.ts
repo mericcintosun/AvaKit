@@ -1,8 +1,9 @@
 import { type AvaChain, getPublicClient, isMainnet } from "@avakit/core";
-import { type Abi, type Address, encodeFunctionData, type Hex } from "viem";
+import { type Abi, type Address, encodeFunctionData, type Hex, toFunctionSignature } from "viem";
 import { describeFunction, selectFunction } from "./abi.js";
 import { NO_REASON, reasonOf, revertReason, ToolError } from "./errors.js";
 import { assertCallAllowed, assertValueAllowed } from "./limits.js";
+import { assertMethodAllowed } from "./policy/authorize.js";
 import { codeExists, explorerTx, type SignedBy, send, signedBy } from "./send.js";
 import { DEPLOYER_KEY_ENV, type Signer } from "./wallet.js";
 
@@ -80,7 +81,9 @@ export async function writeContract(
 
   // The call is understood; whether it may be made is the server's to say, and
   // is said before the chain or the faucet is asked anything.
+  const method = toFunctionSignature(item);
   assertCallAllowed(chain, address);
+  assertMethodAllowed(chain, address, data, method);
   assertValueAllowed(chain, value);
 
   let hasCode: boolean;
@@ -130,7 +133,15 @@ export async function writeContract(
     );
   }
 
-  const sent = await send(chain, signer, { kind: "transaction", to: address, data, value, abi });
+  const sent = await send(chain, signer, {
+    kind: "transaction",
+    tool: "write_contract",
+    method,
+    to: address,
+    data,
+    value,
+    abi,
+  });
   const where = explorerTx(chain, sent.hash);
   if (sent.receipt.status !== "success") {
     throw new ToolError(

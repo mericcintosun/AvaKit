@@ -13,7 +13,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { deployOutcome } from "./deploy.js";
-import { type Connection, connect } from "./testing/connect.js";
+import { approves, type Connection, connect } from "./testing/connect.js";
 import { type FakeClock, type FakeNetwork, fakeClock, fakeNetwork } from "./testing/network.js";
 
 const TX_HASH = `0x${"ab".repeat(32)}` as const;
@@ -224,8 +224,13 @@ describe("deploy_contract with AVAKIT_DEPLOYER_KEY", () => {
     expect(net.cChain.calls).toEqual([]);
 
     vi.stubEnv("AVAKIT_ALLOW_MAINNET", "1");
+    // And a person confirms every mainnet transaction (policy/authorize.ts): a
+    // client that can ask one, who approves.
+    await mcp.close();
+    mcp = await connect({ person: approves });
     const allowed = await deploy({ chain: "c-chain", confirm: true });
     expect(allowed.isError).toBe(false);
+    expect(mcp.questions).toHaveLength(1);
     expect(allowed.json()).toMatchObject({
       explorerUrl: `${cChain.explorerUrl}/address/${created}`,
       signer: { address: deployer, source: "env" },

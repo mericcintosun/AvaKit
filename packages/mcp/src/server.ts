@@ -9,6 +9,7 @@
  *   • deploy_contract  — deploy a compiled contract (testnet-first; mainnet is double-gated)
  *   • write_contract   — send a state-changing contract call, e.g. mint
  *   • wallet_status    — which wallet would sign, and its balance
+ *   • agent_activity   — what the signing tools did, from the audit log
  *   • get_context      — AvaKit + Avalanche coding context
  *
  * See docs/09-spec-mcp.md. Guardrails, each documented in README.md:
@@ -23,6 +24,11 @@
  *   • write_contract only calls a contract this server deployed in this session
  *     or one AVAKIT_WRITE_ALLOWLIST lists, and one signing call sends at most
  *     AVAKIT_MAX_VALUE AVAX (limits.ts), on every chain.
+ *   • Every transaction is held to the limits in policy/: the functions a call
+ *     may use, the fee one transaction may pay, what a session and a day may
+ *     spend, and a person's confirmation above a threshold (every mainnet
+ *     transaction by default), asked through the client. Every decision is in
+ *     a hash-chained audit log (policy/audit.ts) that agent_activity reads.
  *   • scaffold_app only writes, and artifactPath only reads, inside the server's
  *     working directory (or AVAKIT_MCP_ROOT).
  *
@@ -32,7 +38,7 @@
  * stdio. Keeping the two apart is what lets the tools be tested in-process.
  */
 
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   type AvaChain,
@@ -51,7 +57,7 @@ import { z } from "zod";
 import { normalizeAbi, selectReadFunction } from "./abi.js";
 import { deployableBytecode, deployHint, findArtifacts, readArtifact } from "./artifact.js";
 import { deployContract } from "./deploy.js";
-import { reasonOf, ToolError } from "./errors.js";
+import { PolicyRefusal, reasonOf, ToolError } from "./errors.js";
 import {
   ADDRESS_RE,
   assertMainnetAllowed,
@@ -63,7 +69,30 @@ import {
   resolveScaffoldTarget,
   resolveWorkspace,
 } from "./guards.js";
-import { DEFAULT_MAX_VALUE, MAX_VALUE_ENV, WRITE_ALLOWLIST_ENV } from "./limits.js";
+import {
+  DEFAULT_MAX_VALUE,
+  MAX_VALUE_ENV,
+  maxValue,
+  WRITE_ALLOWLIST_ENV,
+  writeAllowlist,
+} from "./limits.js";
+import { auditLog, verifyAudit } from "./policy/audit.js";
+import { recordRefusal, spending } from "./policy/authorize.js";
+import { CONFIRM_TIMEOUT_MS, setAsker } from "./policy/confirm.js";
+import {
+  CONFIRM_ABOVE_ENV,
+  confirmAbove,
+  DEFAULT_MAX_FEE,
+  DEFAULT_MAX_SPEND_DAY,
+  MAX_FEE_ENV,
+  MAX_SPEND_DAY_ENV,
+  MAX_SPEND_SESSION_ENV,
+  METHOD_ALLOWLIST_ENV,
+  maxFee,
+  maxSpendDay,
+  maxSpendSession,
+  methodAllowlist,
+} from "./policy/settings.js";
 import { VERSION } from "./version.js";
 import { resolveSigner, walletFor } from "./wallet.js";
 import { writeContract } from "./write.js";
@@ -90,6 +119,18 @@ function text(body: string, isError = false) {
 function failed(tool: string, error: unknown) {
   if (error instanceof ToolError) return text(error.message, true);
   return text(`${tool} failed: ${reasonOf(error)}`, true);
+}
+
+/**
+ * What a signing tool returns when it stopped before a transaction: the
+ * failure as `failed` words it, and, for a limit's refusal that is not in the
+ * audit log yet (one made before the transaction was known), its entry there.
+ */
+function stopped(tool: string, chain: AvaChain, error: unknown) {
+  if (error instanceof PolicyRefusal) {
+    recordRefusal(error, { tool, chainId: chain.id, chain: chain.name });
+  }
+  return failed(tool === "deploy_contract" ? "deploy" : tool, error);
 }
 
 /** Longest path accepted as `artifactPath`. */
@@ -137,9 +178,20 @@ const SIGNING =
 const WRITE_LIMITS =
   "It calls only a contract this server deployed in this session (with deploy_contract, on the " +
   `same chain) or one whose address ${WRITE_ALLOWLIST_ENV} lists in the server's environment ` +
-  `(${WRITE_ALLOWLIST_ENV}=* allows any), and sends at most ${MAX_VALUE_ENV} AVAX with a call ` +
-  `(${DEFAULT_MAX_VALUE} when it is not set). Any other call is refused before anything is ` +
-  "signed, and only the person running the server can change either variable.";
+  `(${WRITE_ALLOWLIST_ENV}=* allows any), only the functions ${METHOD_ALLOWLIST_ENV} lists when ` +
+  `it is set, and sends at most ${MAX_VALUE_ENV} AVAX with a call (${DEFAULT_MAX_VALUE} when it ` +
+  "is not set). Any other call is refused before anything is signed, and only the person running " +
+  "the server can change these variables.";
+
+/** The limits every signing tool's transaction is held to (policy/), for a tool description. */
+const SPEND_LIMITS =
+  `One transaction may pay at most ${MAX_FEE_ENV} AVAX in network fees (${DEFAULT_MAX_FEE} by ` +
+  `default); a wallet may spend at most ${MAX_SPEND_DAY_ENV} AVAX a day on a chain, sends and ` +
+  `fees together (${DEFAULT_MAX_SPEND_DAY} by default), and this server at most ` +
+  `${MAX_SPEND_SESSION_ENV} when it is set. Above ${CONFIRM_ABOVE_ENV} AVAX, and for every ` +
+  "mainnet transaction while it is not set, the server asks the person at your client to confirm " +
+  "before it signs; when your client cannot ask, the transaction is refused. Every decision is " +
+  "written to an audit log that agent_activity shows.";
 
 /**
  * The server with every tool registered, not yet connected to anything.
@@ -147,6 +199,49 @@ const WRITE_LIMITS =
  * and call the tools exactly as a client would.
  */
 export const server = new McpServer({ name: "avakit-mcp", version: VERSION });
+
+/** What the person sees next to the question: one checkbox, off until they tick it. */
+const APPROVAL_SCHEMA = {
+  type: "object" as const,
+  properties: {
+    approve: {
+      type: "boolean" as const,
+      title: "Approve this transaction",
+      description: "Tick to let AvaKit sign and send it. Leave unticked, or decline, to refuse.",
+      default: false,
+    },
+  },
+  required: ["approve"],
+};
+
+// The signing tools ask a person through the client that is connected (policy/confirm.ts).
+setAsker(async (question) => {
+  if (!server.server.getClientCapabilities()?.elicitation?.form) return { answer: "cannot" };
+  let result: Awaited<ReturnType<typeof server.server.elicitInput>>;
+  try {
+    result = await server.server.elicitInput(
+      { mode: "form", message: question, requestedSchema: APPROVAL_SCHEMA },
+      { timeout: CONFIRM_TIMEOUT_MS },
+    );
+  } catch (error) {
+    return {
+      answer: "no",
+      why: /timed? ?out/i.test(reasonOf(error))
+        ? `no answer within ${CONFIRM_TIMEOUT_MS / 60_000} minutes`
+        : "the question could not be asked",
+    };
+  }
+  if (result.action === "accept" && result.content?.approve === true) return { answer: "yes" };
+  return {
+    answer: "no",
+    why:
+      result.action === "accept"
+        ? "they did not tick approve"
+        : result.action === "decline"
+          ? "they declined"
+          : "they closed the question",
+  };
+});
 
 server.registerTool(
   "list_templates",
@@ -429,6 +524,7 @@ server.registerTool(
     description:
       "Deploy a compiled contract to Avalanche and return its address, once the transaction has succeeded and there is code at that address. Pass the contract either as artifactPath (a file: one of the `artifacts` scaffold_app returned, or a Foundry/Hardhat JSON artifact) or as abi + bytecode — exactly one of the two; artifactPath means no bytecode has to be copied into the call. " +
       `${SIGNING} ` +
+      `${SPEND_LIMITS} ` +
       "A deployment that reverts is returned as an error. The result says which wallet signed. To call the deployed contract — for example to mint — use write_contract, which may call a contract deployed here, on that chain, for as long as the server runs.",
     inputSchema: z
       .object({
@@ -462,7 +558,7 @@ server.registerTool(
     try {
       assertMainnetAllowed(c, confirm);
     } catch (e) {
-      return text(e instanceof Error ? e.message : String(e), true);
+      return stopped("deploy_contract", c, e);
     }
     try {
       let contract: { abi: Abi; bytecode: Hex };
@@ -488,7 +584,7 @@ server.registerTool(
       return text(toJson(await deployContract(c, resolveSigner(c), { ...contract, args })));
     } catch (e) {
       // "deploy failed", as this tool has always said for the unexpected.
-      return failed("deploy", e);
+      return stopped("deploy_contract", c, e);
     }
   },
 );
@@ -501,6 +597,7 @@ server.registerTool(
       'Send a state-changing contract call — for example mint — and return once it has succeeded on chain. The call is simulated first: if it would revert, the revert reason is returned and nothing is sent. Give the ABI as artifactPath (the file deploy_contract took) or as abi, which can be just the function\'s signature, e.g. ["function mint() returns (uint256)"] — exactly one of the two. ' +
       `${WRITE_LIMITS} ` +
       `${SIGNING} ` +
+      `${SPEND_LIMITS} ` +
       "The result says which wallet signed. To read state use read_chain.",
     inputSchema: z
       .object({
@@ -552,7 +649,7 @@ server.registerTool(
     try {
       assertMainnetAllowed(c, confirm, "send");
     } catch (e) {
-      return text(e instanceof Error ? e.message : String(e), true);
+      return stopped("write_contract", c, e);
     }
     try {
       const result = await writeContract(c, resolveSigner(c), {
@@ -564,7 +661,7 @@ server.registerTool(
       });
       return text(toJson(result));
     } catch (e) {
-      return failed("write_contract", e);
+      return stopped("write_contract", c, e);
     }
   },
 );
@@ -637,6 +734,102 @@ server.registerTool(
 const FUJI_FAUCET_FALLBACK = fuji.faucetUrl
   ? `your own funded Fuji key in \`AVAKIT_DEPLOYER_KEY\`, or test AVAX for the session wallet's address from ${fuji.faucetUrl} (that page needs a free Builder Hub sign-in)`
   : "your own funded Fuji key in `AVAKIT_DEPLOYER_KEY`, or test AVAX sent to the session wallet's address";
+/** A limit as agent_activity reports it: its value, or why it cannot be read. */
+function limit<T>(read: () => T): T | string {
+  try {
+    return read();
+  } catch (error) {
+    return error instanceof ToolError ? `misconfigured: ${error.message}` : reasonOf(error);
+  }
+}
+
+/** Wei as AVAX, or null for no limit. */
+function inAvax(wei: bigint | undefined): string | null {
+  return wei === undefined ? null : formatEther(wei);
+}
+
+server.registerTool(
+  "agent_activity",
+  {
+    title: "Agent activity (audit log)",
+    description:
+      "Read-only. What deploy_contract and write_contract did in this server session, from its audit log: every transaction they decided about (refused by a limit, declined or confirmed by a person, signed, mined, rejected by the node), newest last, with what each wallet has spent this session and today (UTC), and the limits in force. The log is a file on this machine with one JSON line per entry, each chained to the one before by its SHA-256 hash, so a line changed or removed afterwards is detected: `intact` says whether this session's file still checks out.",
+    inputSchema: z
+      .object({
+        last: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .default(20)
+          .describe("How many of the most recent entries to return (default 20)."),
+      })
+      .strict(),
+    annotations: READ_ONLY,
+  },
+  async ({ last }) => {
+    const log = auditLog();
+    const entries = log.entries();
+    let intact: true | string = true;
+    if (entries.length > 0) {
+      try {
+        const checked = verifyAudit(readFileSync(log.file, "utf8"));
+        if (!checked.ok) intact = `line ${checked.line}: ${checked.why}`;
+        else if (checked.entries.length !== entries.length) {
+          intact = `the file holds ${checked.entries.length} entries and this server wrote ${entries.length}`;
+        }
+      } catch (error) {
+        intact = `the file could not be read: ${reasonOf(error)}`;
+      }
+    }
+    const wallets = new Map<string, { chain: AvaChain; signer: string }>();
+    for (const entry of entries) {
+      if (!entry.signer) continue;
+      const chain =
+        entry.chainId === cChain.id ? cChain : entry.chainId === fuji.id ? fuji : undefined;
+      if (chain) wallets.set(`${chain.id}:${entry.signer}`, { chain, signer: entry.signer });
+    }
+    const spent = [...wallets.values()].map(({ chain, signer }) => {
+      const sofar = spending(chain, signer);
+      return {
+        chain: chain.id === cChain.id ? "c-chain" : "fuji",
+        signer,
+        sessionAvax: formatEther(sofar.session),
+        todayAvax: formatEther(sofar.today),
+      };
+    });
+    const methods = limit(() => {
+      const list = methodAllowlist();
+      return list.any ? "any" : [...list.selectors.values()];
+    });
+    const contracts = limit(() => {
+      const list = writeAllowlist();
+      return list.any ? "any" : { deployedInThisSession: true, listed: [...list.addresses] };
+    });
+    return text(
+      toJson({
+        file: entries.length > 0 ? log.file : null,
+        intact,
+        entries: entries.slice(-last).map(({ prev: _prev, ...entry }) => entry),
+        total: entries.length,
+        spent,
+        limits: {
+          [MAX_VALUE_ENV]: limit(() => formatEther(maxValue())),
+          [MAX_FEE_ENV]: limit(() => formatEther(maxFee())),
+          [MAX_SPEND_SESSION_ENV]: limit(() => inAvax(maxSpendSession())),
+          [MAX_SPEND_DAY_ENV]: limit(() => formatEther(maxSpendDay())),
+          [CONFIRM_ABOVE_ENV]: {
+            fuji: limit(() => inAvax(confirmAbove(fuji)) ?? "never asks"),
+            "c-chain": limit(() => inAvax(confirmAbove(cChain)) ?? "never asks"),
+          },
+          [METHOD_ALLOWLIST_ENV]: methods,
+          [WRITE_ALLOWLIST_ENV]: contracts,
+        },
+      }),
+    );
+  },
+);
+
 const FUJI_FAUCET_LINK = fuji.faucetUrl
   ? `\n- Fuji faucet: ${fuji.faucetUrl} (needs a free Builder Hub sign-in; the session test wallet above needs none: the server funds it from the AvaKit faucet)`
   : "";
@@ -655,6 +848,8 @@ AvaKit is an open-source, AI-native Avalanche developer toolkit.
 - Three calls, no file to read or copy: \`scaffold_app\` (its result lists \`artifacts\`) → \`deploy_contract({ artifactPath })\` → \`write_contract({ address, artifactPath, functionName: "mint" })\`.
 - Minting, like every other state-changing call, is done with \`write_contract\`. Reading is \`read_chain\`.
 - \`write_contract\` calls only the contracts this server deployed in this session (on the same chain) and the ones \`${WRITE_ALLOWLIST_ENV}\` lists in the server's environment, and one call sends at most \`${MAX_VALUE_ENV}\` AVAX (${DEFAULT_MAX_VALUE} when it is not set). A refusal names the variable; only the person running the server can change it, never a tool call.
+- Every transaction is also held to limits the server's environment sets: \`${METHOD_ALLOWLIST_ENV}\` (the functions \`write_contract\` may call, when set), \`${MAX_FEE_ENV}\` (the most one transaction may pay in fees, ${DEFAULT_MAX_FEE} AVAX by default), \`${MAX_SPEND_DAY_ENV}\` (what a wallet may spend on a chain in a UTC day, ${DEFAULT_MAX_SPEND_DAY} AVAX by default) and \`${MAX_SPEND_SESSION_ENV}\`. Above \`${CONFIRM_ABOVE_ENV}\`, and for every mainnet transaction while it is not set, the person at the client is asked to confirm; a client that cannot ask gets a refusal. Do not retry a refusal or a person's no.
+- \`agent_activity\` shows every transaction the signing tools decided about, from a hash-chained audit log on this machine.
 - Mainnet (\`chain: "c-chain"\`) needs all three: your own key in \`AVAKIT_DEPLOYER_KEY\`, \`confirm: true\` in the call, and \`AVAKIT_ALLOW_MAINNET=1\` in the server's environment. The session test wallet is never used on mainnet.
 - If the AvaKit faucet refuses (rate limit, daily limit, empty, paused), there are two ways forward: ${FUJI_FAUCET_FALLBACK}.
 

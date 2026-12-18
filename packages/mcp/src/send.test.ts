@@ -28,6 +28,8 @@ describe("send", () => {
     await expect(
       send(cChain, signer, {
         kind: "transaction",
+        tool: "write_contract",
+        method: "mint()",
         to: "0x00000000000000000000000000000000000000c1",
         data: "0x1249c58b",
       }),
