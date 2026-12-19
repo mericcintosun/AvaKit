@@ -107,6 +107,12 @@ const SIGNATURES: { tool: string; takes: string; returns: string }[] = [
     returns:
       'address, source ("session", "env" or "none"), chain, balanceWei and balanceAvax. Read-only: it never asks the faucet for funds.',
   },
+  {
+    tool: "agent_activity",
+    takes: "last?",
+    returns:
+      "From 0.4.0: the audit log's file, whether it still matches what the server wrote (intact), the latest entries, what each wallet spent this session and today, and the limits in force. Read-only.",
+  },
 ];
 
 // Every variable the server reads. None of them can be set by a tool call.
@@ -134,6 +140,30 @@ const ENVIRONMENT: { name: string; does: string }[] = [
   {
     name: "AVAKIT_MAX_VALUE",
     does: "From 0.3.0: the most AVAX one deploy_contract or write_contract call may send, as a decimal number. Unset, 0.1; 0 allows none.",
+  },
+  {
+    name: "AVAKIT_METHOD_ALLOWLIST",
+    does: "From 0.4.0: the functions write_contract may call, as comma-separated signatures such as mint(). Unset or *, any.",
+  },
+  {
+    name: "AVAKIT_MAX_FEE",
+    does: "From 0.4.0: the most AVAX one transaction may pay in network fees. Unset, 0.1.",
+  },
+  {
+    name: "AVAKIT_MAX_SPEND_SESSION",
+    does: "From 0.4.0: the most AVAX this server process may spend on a chain while it runs, sends and fees together. Unset, no limit of its own.",
+  },
+  {
+    name: "AVAKIT_MAX_SPEND_DAY",
+    does: "From 0.4.0: the most AVAX one wallet may spend on a chain in a UTC day, counted over this machine's audit logs. Unset, 1.",
+  },
+  {
+    name: "AVAKIT_CONFIRM_ABOVE",
+    does: "From 0.4.0: above this many AVAX, a person confirms the transaction through your MCP client first. Unset, every mainnet transaction and no Fuji one.",
+  },
+  {
+    name: "AVAKIT_AUDIT_DIR",
+    does: "From 0.4.0: the folder the audit log is written to, as an absolute path outside your projects. Unset, ~/.avakit/audit.",
   },
   {
     name: "AVAKIT_MCP_ROOT",
@@ -370,13 +400,55 @@ export default function McpDocs() {
       <P className="[overflow-wrap:anywhere]">“{ALLOWLIST_REFUSAL}”</P>
       <P>
         A list entry that is not an address, or an <C>AVAKIT_MAX_VALUE</C> that is not an amount of
-        AVAX, refuses every call that variable governs until it is fixed. The limits hold per call:
-        there is no daily or session cap, no list of the functions that may be called, no gas cap
-        and no confirmation by a person, and a contract the server deployed can pass on the calls
-        and the AVAX it receives. Set both variables in your user-level MCP client config, not in a
-        project file an agent can edit:
+        AVAX, refuses every call that variable governs until it is fixed. These two hold per call,
+        and a contract the server deployed can pass on the calls and the AVAX it receives. Set both
+        variables in your user-level MCP client config, not in a project file an agent can edit:
       </P>
       <CodeBlock code={LIMITS_CONFIG} />
+
+      <H2>Spending limits, confirmation and the audit log</H2>
+      <Note>
+        In <C>@avakit/mcp</C> from 0.4.0. Like the write limits, they come from the server's
+        environment, which a tool call cannot change.
+      </Note>
+      <P>
+        Once a transaction's gas and fee are known, and before the faucet is asked or anything is
+        signed, it is held to:
+      </P>
+      <UL>
+        <li>
+          <strong>The function:</strong> when <C>AVAKIT_METHOD_ALLOWLIST</C> is set, only the
+          functions it lists, written as signatures such as <C>mint()</C>.
+        </li>
+        <li>
+          <strong>The fee:</strong> at most <C>AVAKIT_MAX_FEE</C> AVAX, 0.1 while it is not set.
+        </li>
+        <li>
+          <strong>The session and the day:</strong> at most <C>AVAKIT_MAX_SPEND_SESSION</C> for this
+          server process, and at most <C>AVAKIT_MAX_SPEND_DAY</C> (1 AVAX by default) for one wallet
+          on one chain in a UTC day, counted over this machine's audit logs and checked again just
+          before the transaction goes out.
+        </li>
+        <li>
+          <strong>A person:</strong> above <C>AVAKIT_CONFIRM_ABOVE</C> AVAX, and for every mainnet
+          transaction while it is not set, your MCP client asks you to approve it. The question
+          shows the chain, the contract, the function's selector, the arguments, the AVAX sent and
+          the most the fee can be. A client that cannot ask gets a refusal, and a tool call your
+          client stops waiting for sends nothing.
+        </li>
+      </UL>
+      <P>
+        The caps count AVAX: a token transfer sends none, so set <C>AVAKIT_CONFIRM_ABOVE</C> to{" "}
+        <C>0</C> to confirm every transaction. Every decision is written to an audit log in{" "}
+        <C>~/.avakit/audit</C> before anything goes out, each line chained to the one before by its
+        SHA-256 hash. <C>agent_activity</C> shows it, and <C>npx @avakit/mcp audit &lt;file&gt;</C>{" "}
+        reads every transaction in a log back from the chain and compares it, so a log rewritten
+        with fresh hashes is caught too. The{" "}
+        <A href="https://github.com/mericcintosun/AvaKit/tree/main/packages/mcp#spending-limits-a-persons-confirmation-and-the-audit-log">
+          package README
+        </A>{" "}
+        has every detail.
+      </P>
 
       <H2>Mainnet</H2>
       <P>
@@ -408,7 +480,8 @@ export default function McpDocs() {
         mainnet call then fails with a message that names the variable. A mainnet transaction spends
         real AVAX from that key, so give it a dedicated key that holds only what the work needs.{" "}
         <C>write_contract</C> never sends AVAX with a mainnet call, and from 0.3.0 it is held to the
-        write limits there as on Fuji.
+        write limits there as on Fuji. From 0.4.0 you also confirm every mainnet transaction in your
+        MCP client before it is signed, unless <C>AVAKIT_CONFIRM_ABOVE</C> says otherwise.
       </P>
 
       <H2>Where projects are created</H2>
