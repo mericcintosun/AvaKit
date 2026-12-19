@@ -168,6 +168,7 @@ const MCP_TOOL_NAMES = [
   "deploy_contract",
   "write_contract",
   "wallet_status",
+  "agent_activity",
   "get_context",
 ];
 const MCP_CONFIG = `{
@@ -597,9 +598,10 @@ const EN: Strings = {
       "List the templates and the chains each one supports.",
       "Read a balance, a tx receipt, or a contract view function.",
       "Estimate gas for a call before you send it.",
-      "Deploy a compiled contract, from an artifact file or from bytecode. On Fuji it signs with a built-in test wallet; mainnet needs your own key and two explicit opt-ins.",
+      "Deploy a compiled contract, from an artifact file or from bytecode. On Fuji it signs with a built-in test wallet; mainnet needs your own key, two explicit opt-ins and your confirmation of each transaction.",
       "Send a contract call such as mint. It is simulated first, and the same Fuji test wallet and mainnet gates apply.",
       "Show which wallet the server would sign with on a chain, and its balance.",
+      "Show what the signing tools did, from a hash-chained audit log on your machine: every transaction refused, confirmed, signed or mined, what each wallet spent, and the limits in force.",
       "AvaKit + Avalanche coding context and doc links.",
     ],
     cta: "Set up the MCP server",
@@ -625,7 +627,7 @@ const EN: Strings = {
       },
       {
         q: "How is it 'AI-native'?",
-        a: "Every scaffolded app ships CLAUDE.md, llms.txt and .cursor rules, and @avakit/mcp lets Claude Code or Cursor scaffold an app, deploy its contract, send a contract call such as mint, and read chain state. On Fuji the server signs with a temporary test wallet; mainnet needs your own key and two explicit opt-ins.",
+        a: "Every scaffolded app ships CLAUDE.md, llms.txt and .cursor rules, and @avakit/mcp lets Claude Code or Cursor scaffold an app, deploy its contract, send a contract call such as mint, and read chain state. On Fuji the server signs with a temporary test wallet; mainnet needs your own key, two explicit opt-ins and your confirmation of each transaction.",
       },
       {
         q: "Is it production-ready?",
@@ -982,9 +984,10 @@ const TR: Strings = {
       "Şablonları ve her birinin desteklediği zincirleri listeler.",
       "Bir bakiye, işlem makbuzu veya kontrat view fonksiyonu okur.",
       "Göndermeden önce bir çağrının gazını tahmin eder.",
-      "Derlenmiş bir kontratı, bir artifact dosyasından veya bytecode'dan deploy eder. Fuji'de gömülü test cüzdanıyla imzalar; mainnet kendi anahtarını ve iki ayrı açık onayı ister.",
+      "Derlenmiş bir kontratı, bir artifact dosyasından veya bytecode'dan deploy eder. Fuji'de gömülü test cüzdanıyla imzalar; mainnet kendi anahtarını, iki ayrı açık izni ve her işlem için senin onayını ister.",
       "Mint gibi bir kontrat çağrısı gönderir. Önce simüle edilir; aynı Fuji test cüzdanı ve aynı mainnet kapıları geçerlidir.",
       "Sunucunun bir zincirde hangi cüzdanla imzalayacağını ve o cüzdanın bakiyesini gösterir.",
+      "İmzalayan araçların ne yaptığını makinendeki hash zincirli denetim kaydından gösterir: reddedilen, onaylanan, imzalanan ve bloğa giren her işlemi, her cüzdanın harcadığını ve geçerli sınırları.",
       "AvaKit + Avalanche kodlama bağlamı ve doküman linkleri.",
     ],
     cta: "MCP sunucusunu kur",
@@ -1010,7 +1013,7 @@ const TR: Strings = {
       },
       {
         q: "Nasıl 'AI-native'?",
-        a: "Scaffold edilen her uygulama CLAUDE.md, llms.txt ve .cursor kurallarıyla gelir; @avakit/mcp, Claude Code veya Cursor'ın bir uygulama scaffold etmesini, kontratını deploy etmesini, mint gibi bir kontrat çağrısı göndermesini ve zincir durumunu okumasını sağlar. Sunucu Fuji'de geçici bir test cüzdanıyla imzalar; mainnet kendi anahtarını ve iki ayrı açık onayı ister.",
+        a: "Scaffold edilen her uygulama CLAUDE.md, llms.txt ve .cursor kurallarıyla gelir; @avakit/mcp, Claude Code veya Cursor'ın bir uygulama scaffold etmesini, kontratını deploy etmesini, mint gibi bir kontrat çağrısı göndermesini ve zincir durumunu okumasını sağlar. Sunucu Fuji'de geçici bir test cüzdanıyla imzalar; mainnet kendi anahtarını, iki ayrı açık izni ve her işlem için senin onayını ister.",
       },
       {
         q: "Üretime hazır mı?",
