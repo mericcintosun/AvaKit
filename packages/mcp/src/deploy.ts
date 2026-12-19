@@ -11,6 +11,7 @@ import {
 import { constructorArgs } from "./abi.js";
 import { reasonOf, ToolError } from "./errors.js";
 import { assertValueAllowed, recordDeployment } from "./limits.js";
+import type { Call } from "./policy/authorize.js";
 import { codeExists, explorerTx, type SignedBy, send, signedBy } from "./send.js";
 import type { Signer } from "./wallet.js";
 
@@ -103,6 +104,7 @@ export async function deployContract(
   chain: AvaChain,
   signer: Signer,
   request: DeployRequest,
+  call: Call = {},
 ): Promise<DeployResult> {
   const args = constructorArgs(request.abi, request.args);
   let data: Hex;
@@ -121,6 +123,9 @@ export async function deployContract(
     getContractAddress({ from: signer.address, nonce: BigInt(nonce) });
   const sent = await send(chain, signer, {
     kind: "deployment",
+    tool: "deploy_contract",
+    method: "deployment",
+    call,
     data,
     abi: request.abi,
     onSigned: ({ nonce }) => recordDeployment(chain.id, contractAt(nonce)),

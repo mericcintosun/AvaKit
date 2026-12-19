@@ -105,6 +105,7 @@ That is three attempts at most, ten seconds each, with a randomised pause betwee
 | `deploy_contract` | Deploy a compiled contract, given as `artifactPath` or as `abi` + `bytecode`. No key needed on Fuji; mainnet needs your own key, `confirm: true` **and** `AVAKIT_ALLOW_MAINNET=1` in the server's environment |
 | `write_contract` | Send a state-changing contract call — mint, transfer, approve — after simulating it, to a contract the server deployed in this session or one you list in `AVAKIT_WRITE_ALLOWLIST`. Signs the way `deploy_contract` does |
 | `wallet_status` | Show which wallet would sign on a chain, where it comes from, and its balance. Sends nothing |
+| `agent_activity` | Show what `deploy_contract` and `write_contract` did in this session, from the [audit log](#the-audit-log): every transaction refused, confirmed, signed or mined, what each wallet has spent, and the limits in force. Sends nothing |
 | `estimate_gas` | Estimate gas for a call before you send it |
 | `get_context` | AvaKit + Avalanche coding context and doc links |
 
@@ -187,6 +188,9 @@ The messages are written to answer the question that comes next: was anything se
 | `write_contract` names a contract the server did not deploy in this session and `AVAKIT_WRITE_ALLOWLIST` does not list | Refuses before contacting anything, naming `AVAKIT_WRITE_ALLOWLIST`: "Nothing was signed or sent" |
 | The call would send more AVAX than `AVAKIT_MAX_VALUE` allows | Refuses before contacting anything, naming `AVAKIT_MAX_VALUE` |
 | `AVAKIT_WRITE_ALLOWLIST` or `AVAKIT_MAX_VALUE` cannot be read | Refuses every call that variable governs, naming it, until it is fixed |
+| The function is not in `AVAKIT_METHOD_ALLOWLIST`, or the transaction would pass `AVAKIT_MAX_FEE`, `AVAKIT_MAX_SPEND_SESSION` or `AVAKIT_MAX_SPEND_DAY` | Refuses before the faucet is asked or anything is signed, naming the variable. See [Spending limits](#spending-limits-a-persons-confirmation-and-the-audit-log) |
+| A person has to confirm the transaction and declines, or your client cannot ask | Refuses: "Nothing was signed or sent" |
+| The audit log cannot be written | Refuses before the transaction is broadcast: every transaction is recorded before it goes out |
 | The wallet cannot pay | Your own key: refuses with the balance and the amount needed. Session wallet: asks the faucet once, as described above |
 | The RPC cannot be reached, or answers as another chain | Refuses before signing: "nothing was sent" |
 | The transaction would revert | Returns the revert reason; nothing is sent |
@@ -245,7 +249,68 @@ A value that is not such a number stops both signing tools until it is fixed, an
 
 ### What they do not do
 
-Both limits are checked by the tools before anything is asked of the chain, and again by the signer when the transaction is signed, so a path that skipped the first check still gets no signature. They are a floor and not a policy: there is no daily limit, no list of the functions that may be called, no limit on gas, and no confirmation by a person. A contract the server deployed may be called with any of its functions, and may call other contracts in turn, but as itself, so the tokens and approvals your wallet has at a contract that is not on the list stay out of its reach as long as that contract checks `msg.sender`. The AVAX limit holds per call, not in total: a contract deployed in this session can pass on what each call sends it, so repeated calls can move more. A contract that trusts `tx.origin` sees your wallet behind any call made through a contract this server deployed.
+Both limits are checked by the tools before anything is asked of the chain, and again by the signer when the transaction is signed, so a path that skipped the first check still gets no signature. They are a floor. From 0.4.0 the [spending limits](#spending-limits-a-persons-confirmation-and-the-audit-log) below add a limit per day, a list of the functions that may be called, a limit on fees and a person's confirmation. A contract the server deployed may be called with any of its functions, and may call other contracts in turn, but as itself, so the tokens and approvals your wallet has at a contract that is not on the list stay out of its reach as long as that contract checks `msg.sender`. The AVAX limit holds per call, not in total: a contract deployed in this session can pass on what each call sends it, so repeated calls can move more. A contract that trusts `tx.origin` sees your wallet behind any call made through a contract this server deployed.
+
+## Spending limits, a person's confirmation and the audit log
+
+From 0.4.0. Every transaction `deploy_contract` and `write_contract` sign is held to the limits below once its gas and fee are known, and before the faucet is asked for anything or anything is signed. Like the [write limits](#write-limits), they come from the server's environment and a tool call cannot change them. In order:
+
+1. **The function** (`write_contract` only): when `AVAKIT_METHOD_ALLOWLIST` is set, only the functions it lists. Write them as signatures, such as `mint()` or `transfer(address,uint256)`, comma-separated: a name alone can belong to two functions, and a signature gives the 4-byte selector the signer checks in the transaction itself. Unset or `*`, any function.
+2. **The fee**: one transaction may pay at most `AVAKIT_MAX_FEE` AVAX in network fees, which is its gas times the most it may pay per unit of gas. `0.1` while it is not set.
+3. **The session**: when `AVAKIT_MAX_SPEND_SESSION` is set, this server process may spend at most that many AVAX on a chain while it runs.
+4. **The day**: one wallet may spend at most `AVAKIT_MAX_SPEND_DAY` AVAX on a chain in a UTC day, `1` while it is not set. The day is counted over this machine's [audit logs](#the-audit-log), so restarting the server does not start it again. It is checked once more just before the transaction goes out, under a lock file (`.lock` in the audit folder) that every AvaKit server on the machine takes before it writes a transaction down. So two servers signing from one wallet at the same time cannot pass it together.
+5. **A person**: above `AVAKIT_CONFIRM_ABOVE` AVAX, the server asks the person at your MCP client to confirm before it signs. While it is not set, every mainnet transaction is confirmed and a Fuji one never is. A no, a closed question or no answer within five minutes refuses the transaction. A client that cannot ask a person (one without MCP elicitation) gets a refusal too: a limit that needs a person is not passed because nobody could be asked.
+
+The question shows the chain, the tool, the contract, the signing wallet, the AVAX sent and the most the fee can be. For a call it also shows the function's 4-byte selector, which is what the contract runs, and the arguments. The function's name comes from `AVAKIT_METHOD_ALLOWLIST` when that lists the selector, since you wrote it. Otherwise it is the name in the agent's ABI, and the question says so: a function with another name can have the same selector. The arguments are read with that signature, and line breaks and other control characters in them are written out rather than shown.
+
+Some things to know about the question:
+
+- `AVAKIT_CONFIRM_ABOVE` counts AVAX: what a transaction sends plus its fee. A token transfer or an approval sends no AVAX, so it stays under any threshold above its fee. To have a person confirm every transaction, set `AVAKIT_CONFIRM_ABOVE` to `0`.
+- An agent can split a spend into transactions that each stay under the threshold. The session and day limits are what bound the total.
+- `agent_activity` shows the agent the limits, the threshold included.
+- The confirmation is only as good as the client: a client that lets the model answer the question, rather than you, takes it away.
+- While a question is open, the server's other signing calls wait behind it. When your client stops waiting for the tool call (its timeout, or you cancel it), the question is withdrawn and nothing is signed. A transaction is never sent for a tool call that nobody waits for any more.
+
+"Spend" is what a transaction sends plus its fee: the fee it paid once mined, and the most it could pay until then. Fuji test AVAX and real AVAX are counted apart. A refusal names the variable and ends with "Nothing was signed or sent":
+
+> Refusing this deployment: with the 0.0034 AVAX it may spend, 0x8ba1f109551bD432803012645Ac136ddd64DBA72 would have spent 1.0012 AVAX on Avalanche C-Chain today (UTC), and the default while AVAKIT_MAX_SPEND_DAY is not set in the server environment is 1 AVAX a day. The day starts again at 00:00 UTC. Only the person running the server can change it. Nothing was signed or sent.
+
+The function and the fee are checked again by the signer at the moment of signing. A value that cannot be read stops both signing tools until it is fixed, and is not quoted back.
+
+```json
+{
+  "mcpServers": {
+    "avakit": {
+      "command": "npx",
+      "args": ["-y", "@avakit/mcp"],
+      "env": {
+        "AVAKIT_METHOD_ALLOWLIST": "mint(),safeMint(address)",
+        "AVAKIT_MAX_FEE": "0.05",
+        "AVAKIT_MAX_SPEND_DAY": "0.5",
+        "AVAKIT_CONFIRM_ABOVE": "0.01"
+      }
+    }
+  }
+}
+```
+
+### The audit log
+
+Every decision the two signing tools make is written to a file before anything goes out: a refusal with the limit that made it, a person's yes or no, a tool call cancelled before it was signed, a signed transaction with its hash, and what became of it (mined with its status and fee, rejected by the node, or not confirmed yet). A transaction whose entry cannot be written is not sent.
+
+The files are in `~/.avakit/audit`, or the folder `AVAKIT_AUDIT_DIR` names, which has to be an absolute path: one file per server process, `<start time>-<process id>.jsonl`, with one JSON object per line. They hold addresses, transaction hashes, amounts, function signatures and selectors, and the messages the tools returned, and never a key or a call's arguments.
+
+The day's limit is counted from these files, so it lasts across restarts only while the agent cannot write the folder: deleting a file gives back what it recorded. Keep the folder outside any project an agent works in, which is why a relative `AVAKIT_AUDIT_DIR` is refused. A file that no longer checks out still counts every transaction it says was signed, at the most it could cost, so editing one cannot lower the count. A file with an amount that cannot be read stops both signing tools until it is moved away.
+
+Each entry carries the SHA-256 hash of the one before it (`prev`) and its own (`hash`, of the entry without that field). A line changed, removed or moved afterwards breaks every hash after it. That shows the file is the record this server wrote, in its order; it does not stop someone who can write files from writing a whole new one. For that, check the file against the chain:
+
+```bash
+npx @avakit/mcp audit ~/.avakit/audit/2026-12-19T10-00-00-000Z-4242.jsonl
+```
+
+It checks the hashes, then reads every transaction the file names back from Fuji or the C-Chain and compares the signing address, the contract, the nonce and the value, and for a mined transaction its status, block and fee. A transaction the log says the node rejected must not be on the chain. It prints what does not match and exits with `1`, or with `0` when everything matches. It signs and sends nothing.
+
+`agent_activity` returns the latest entries, whether the file still checks out, what each wallet has spent this session and today, and the limits in force.
 
 ## Scaffolding
 
@@ -302,6 +367,8 @@ Everything goes to Fuji unless a call asks for `chain: "c-chain"`. A mainnet dep
 2. `confirm: true` in the tool call; and
 3. `AVAKIT_ALLOW_MAINNET=1` in the environment the server runs in.
 
+From 0.4.0 a person also confirms every mainnet transaction through your MCP client before it is signed, unless `AVAKIT_CONFIRM_ABOVE` says otherwise: see [Spending limits](#spending-limits-a-persons-confirmation-and-the-audit-log). The day's limit, `AVAKIT_MAX_SPEND_DAY`, applies there too.
+
 `confirm: true` alone is not enough, on purpose. An agent can be talked into passing it by a
 prompt-injected instruction, but it cannot change the environment of the server process — so a
 malicious prompt on its own can never spend real funds. That holds while the agent cannot edit the
@@ -343,6 +410,12 @@ a tool call.
 | `AVAKIT_ALLOW_MAINNET` | Set to `1` to allow mainnet transactions (which also need your own key and `confirm: true`). Unset, the server is testnet-only. |
 | `AVAKIT_WRITE_ALLOWLIST` | From 0.3.0: comma-separated addresses `write_contract` may call besides the contracts the server deployed in this session; `*` allows any. Unset, only this session's deployments. See [Write limits](#write-limits). |
 | `AVAKIT_MAX_VALUE` | From 0.3.0: the most AVAX one `deploy_contract` or `write_contract` call may send, as a decimal number. Unset, `0.1`; `0` allows none. |
+| `AVAKIT_METHOD_ALLOWLIST` | From 0.4.0: the functions `write_contract` may call, as comma-separated signatures such as `mint()`. Unset or `*`, any. See [Spending limits](#spending-limits-a-persons-confirmation-and-the-audit-log). |
+| `AVAKIT_MAX_FEE` | From 0.4.0: the most AVAX one transaction may pay in network fees. Unset, `0.1`. |
+| `AVAKIT_MAX_SPEND_SESSION` | From 0.4.0: the most AVAX this server process may spend on a chain while it runs, sends and fees together. Unset, no limit of its own. |
+| `AVAKIT_MAX_SPEND_DAY` | From 0.4.0: the most AVAX one wallet may spend on a chain in a UTC day, counted over this machine's audit logs. Unset, `1`. |
+| `AVAKIT_CONFIRM_ABOVE` | From 0.4.0: above this many AVAX, a person confirms the transaction through your MCP client first. Unset, every mainnet transaction and no Fuji one. |
+| `AVAKIT_AUDIT_DIR` | From 0.4.0: the folder the [audit log](#the-audit-log) is written to, as an absolute path outside your projects. Unset, `~/.avakit/audit`. |
 | `AVAKIT_MCP_ROOT` | The directory `scaffold_app` creates projects in and `artifactPath` reads from, instead of the server's working directory. Needed when the server is started in the filesystem root. |
 
 ## License

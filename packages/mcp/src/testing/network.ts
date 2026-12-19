@@ -132,7 +132,10 @@ export class FakeNode {
   private readonly balances = new Map<string, bigint>();
   private readonly nonces = new Map<string, number>();
   private readonly code = new Map<string, { code: Hex; hidden: number }>();
-  private readonly mined = new Map<Hex, { transaction: SentTransaction; polls: number }>();
+  private readonly mined = new Map<
+    Hex,
+    { transaction: SentTransaction; polls: number; block: bigint }
+  >();
   private readonly arriving: { address: string; wei: bigint; reads: number }[] = [];
   private staleNonce: { address: string; count: number; reads: number } | undefined;
   private block = 1_000n;
@@ -287,7 +290,7 @@ export class FakeNode {
         transactionHash: transaction.hash,
         transactionIndex: "0x0",
         blockHash: ZERO_HASH,
-        blockNumber: hex(this.block),
+        blockNumber: hex(entry.block),
         from: transaction.from,
         to: transaction.to,
         contractAddress: this.omitContractAddress ? null : transaction.created,
@@ -372,7 +375,7 @@ export class FakeNode {
 
     this.block += 1n;
     this.sent.push(transaction);
-    this.mined.set(hash, { transaction, polls: 0 });
+    this.mined.set(hash, { transaction, polls: 0, block: this.block });
     this.staleNonce = { address: key(from), count: expected, reads: this.nonceLag };
     this.nonces.set(key(from), expected + 1);
     this.setBalance(from, this.balanceOf(from) - gas * (this.baseFee + this.priorityFee) - value);

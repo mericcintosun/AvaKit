@@ -27,15 +27,16 @@
  * signed and the environment it was started with are the two things a tool
  * call cannot add to.
  *
- * This is a floor, not a policy engine: there is no limit per day, no list of
- * the functions that may be called, and no confirmation by a person. Both
- * limits hold per call: repeated calls are not counted, and a contract this
- * process deployed can pass on the calls and the AVAX it receives.
+ * This is the floor. Both limits hold per call: repeated calls are not counted
+ * here, and a contract this process deployed can pass on the calls and the AVAX
+ * it receives. The limits that count (per session and per day), the functions a
+ * call may use, the fee and a person's confirmation are policy/'s, which also
+ * asks these two again once a transaction is known (policy/authorize.ts).
  */
 
 import type { AvaChain } from "@avakit/core";
 import { type Address, formatEther, getAddress, isAddress, parseEther } from "viem";
-import { ToolError } from "./errors.js";
+import { PolicyRefusal } from "./errors.js";
 import { ADDRESS_RE } from "./guards.js";
 
 /** Comma-separated addresses `write_contract` may call besides this session's deployments, or `*`. */
@@ -90,11 +91,12 @@ export function writeAllowlist(env: NodeJS.ProcessEnv = process.env): WriteAllow
   for (const [index, entry] of entries.entries()) {
     if (entry === "") continue;
     if (!ADDRESS_RE.test(entry) || !isAddress(entry)) {
-      throw new ToolError(
+      throw new PolicyRefusal(
         `${WRITE_ALLOWLIST_ENV} in the server environment is not a comma-separated list of ` +
           `contract addresses (entry ${index + 1} is not 0x and 40 hex characters, all lowercase or ` +
           "with a valid EIP-55 checksum), so write_contract calls nothing until the person running " +
           `the server fixes it. ${NOTHING_SENT}`,
+        "misconfigured",
       );
     }
     addresses.add(entry.toLowerCase());
@@ -111,10 +113,11 @@ export function maxValue(env: NodeJS.ProcessEnv = process.env): bigint {
   if (configured === "") return parseEther(DEFAULT_MAX_VALUE);
   if (!AVAX_AMOUNT.test(configured)) {
     // Not repeated: whatever was put there by mistake stays where it is.
-    throw new ToolError(
+    throw new PolicyRefusal(
       `${MAX_VALUE_ENV} in the server environment is not an amount of AVAX such as 0.5, so ` +
         "deploy_contract and write_contract sign nothing until the person running the server fixes " +
         `it, or removes it for the default of ${DEFAULT_MAX_VALUE} AVAX. ${NOTHING_SENT}`,
+      "misconfigured",
     );
   }
   return parseEther(configured);
@@ -133,10 +136,11 @@ export function assertCallAllowed(
   const allowlist = writeAllowlist(env);
   if (allowlist.any) return;
   if (allowlist.addresses.has(address.toLowerCase()) || deployedHere(chain.id, address)) return;
-  throw new ToolError(
+  throw new PolicyRefusal(
     `Refusing to call ${getAddress(address)} on ${chain.name}: write_contract calls only the ` +
       `contracts this server deployed in this session and the ones ${WRITE_ALLOWLIST_ENV} lists in ` +
       `the server environment, which only the person running the server can change. ${NOTHING_SENT}`,
+    "contract_allowlist",
   );
 }
 
@@ -152,9 +156,10 @@ export function assertValueAllowed(
   const source = env[MAX_VALUE_ENV]?.trim()
     ? `which ${MAX_VALUE_ENV} sets in the server environment`
     : `the default while ${MAX_VALUE_ENV} is not set in the server environment`;
-  throw new ToolError(
+  throw new PolicyRefusal(
     `Refusing to send ${formatEther(value)} ${symbol} with this call: one deploy_contract or ` +
       `write_contract call sends at most ${formatEther(limit)} ${symbol}, ${source}, and only the ` +
       `person running the server can change it. ${NOTHING_SENT}`,
+    "max_value",
   );
 }

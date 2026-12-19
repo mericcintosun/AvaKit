@@ -302,6 +302,7 @@ mcp.notify("notifications/initialized");
 
 const tools = (await mcp.request("tools/list")).result.tools.map((tool) => tool.name).sort();
 assert.deepEqual(tools, [
+  "agent_activity",
   "deploy_contract",
   "estimate_gas",
   "get_context",

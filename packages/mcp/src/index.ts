@@ -7,6 +7,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { banner, bannerColor } from "./banner.js";
 import { helpText, invocation } from "./cli.js";
+import { auditCommand } from "./policy/replay.js";
 import { server } from "./server.js";
 import { VERSION } from "./version.js";
 
@@ -30,6 +31,18 @@ switch (invocation(process.argv.slice(2))) {
     break;
   case "help":
     process.stdout.write(helpText(VERSION));
+    break;
+  case "audit":
+    auditCommand(process.argv.slice(3)).then(
+      ({ code, text }) => {
+        process.stdout.write(text);
+        process.exitCode = code;
+      },
+      (error: unknown) => {
+        process.stderr.write(`avakit-mcp audit failed: ${String(error)}\n`);
+        process.exitCode = 1;
+      },
+    );
     break;
   default:
     main().catch((error: unknown) => {

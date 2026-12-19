@@ -85,7 +85,7 @@ describe("parseArtifact", () => {
       `﻿export const abi = ${JSON.stringify([MINT])} as const\r\n\r\nexport const bytecode =\r\n  "0x6080" as Hex\r\n`,
       // Other exports around them, and brackets inside a string.
       `export const NAME = "nft [v2]";\nexport const abi = ${JSON.stringify([
-        { ...MINT, name: "weird]name[" },
+        { ...MINT, notice: "weird]name[" },
       ])};\nexport const bytecode = \`0x6080\`;\nexport const other = [1, 2];`,
     ];
     for (const source of variants) {

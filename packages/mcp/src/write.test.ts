@@ -5,7 +5,7 @@ import { cChain, fuji } from "@avakit/core";
 import { type Address, encodeErrorResult, encodeFunctionData, getAddress, parseAbi } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Connection, connect } from "./testing/connect.js";
+import { approves, type Connection, connect } from "./testing/connect.js";
 import { type FakeClock, type FakeNetwork, fakeClock, fakeNetwork } from "./testing/network.js";
 
 const CONTRACT = "0x00000000000000000000000000000000000000c1";
@@ -172,8 +172,12 @@ describe("write_contract", () => {
     expect(envOnly.text).toContain("without confirm:true");
     expect(net.cChain.calls).toEqual([]);
 
+    // And a person confirms every mainnet transaction (policy/authorize.ts).
+    await mcp.close();
+    mcp = await connect({ person: approves });
     const allowed = await write({ chain: "c-chain", confirm: true });
     expect(allowed.isError).toBe(false);
+    expect(mcp.questions).toHaveLength(1);
     expect(allowed.json()).toMatchObject({
       status: "success",
       explorerUrl: `${cChain.explorerUrl}/tx/${net.cChain.sent[0]?.hash}`,

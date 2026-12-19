@@ -2,11 +2,13 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // A fresh audit log folder for every test (src/testing/setup.ts).
+    setupFiles: ["src/testing/setup.ts"],
     // `pnpm test` runs `vitest run --coverage`, so the thresholds below are part
     // of every test run, in CI and in the release job. They are a ratchet: each
     // sits about a point under what this suite measured when it was set
-    // (2026-11-21: statements 89.77%, branches 86.44%, functions 91.66%,
-    // lines 91.06%), so a change that drops tests, or adds code without them,
+    // (2026-12-19: statements 92.94%, branches 89.47%, functions 94.57%,
+    // lines 93.78%), so a change that drops tests, or adds code without them,
     // fails. When the numbers go up, raise the thresholds with them. Do not
     // lower them to land a change; add the tests instead. (About half of what is
     // not covered is src/index.ts and src/banner.ts, which only run inside the
@@ -25,10 +27,10 @@ export default defineConfig({
       exclude: ["src/**/*.test.ts", "src/testing/**"],
       reporter: ["text-summary"],
       thresholds: {
-        statements: 88,
-        branches: 85,
-        functions: 90,
-        lines: 90,
+        statements: 91,
+        branches: 88,
+        functions: 93,
+        lines: 92,
         // The files that decide what a tool call may do with the wallet this
         // server signs with have numbers of their own, on top of the package's,
         // so a drop there cannot hide behind the rest of the suite. Same rule:

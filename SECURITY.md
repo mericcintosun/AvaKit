@@ -142,12 +142,21 @@ server's environment, which a tool call cannot change:
   your own key on Fuji can carry value at all.
 
 Both are checked before the chain or the faucet is asked anything, and again when the
-transaction is signed. A value that cannot be read refuses every call it governs. The
-limits hold per call: there is no daily or session cap, no list of allowed functions, no
-gas cap and no confirmation by a person, and a contract the server deployed can pass on
-the calls and the AVAX it receives ([`docs/KNOWN-GAPS.md`](docs/KNOWN-GAPS.md)). Keep both
-variables in your user-level MCP client config, like the mainnet ones. The
+transaction is signed. A value that cannot be read refuses every call it governs. These two
+hold per call, and a contract the server deployed can pass on the calls and the AVAX it
+receives ([`docs/KNOWN-GAPS.md`](docs/KNOWN-GAPS.md)). Keep every one of these variables
+in your user-level MCP client config, like the mainnet ones. The
 [`@avakit/mcp` README](packages/mcp/README.md#write-limits) has the details.
+
+From `@avakit/mcp` 0.4.0 every transaction is also held, before the faucet is asked or
+anything is signed, to the functions `AVAKIT_METHOD_ALLOWLIST` lists, the fee
+`AVAKIT_MAX_FEE` allows, and what `AVAKIT_MAX_SPEND_SESSION` and `AVAKIT_MAX_SPEND_DAY` let
+a session and a wallet spend in a day. Above `AVAKIT_CONFIRM_ABOVE`, and for every mainnet
+transaction while it is not set, a person confirms through the MCP client; a client that
+cannot ask gets a refusal. Every decision is written to a hash-chained audit log before
+anything goes out. The limits count AVAX only, and the day's limit lasts across restarts
+only while the agent cannot write the audit folder
+([spending limits](packages/mcp/README.md#spending-limits-a-persons-confirmation-and-the-audit-log)).
 
 ## The shared Fuji faucet
 
