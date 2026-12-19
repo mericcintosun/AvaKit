@@ -431,19 +431,19 @@ export default function McpDocs() {
         </li>
         <li>
           <strong>A person:</strong> above <C>AVAKIT_CONFIRM_ABOVE</C> AVAX, and for every mainnet
-          transaction while it is not set, your MCP client asks you to approve it. The question shows
-          the chain, the contract, the function's selector, the arguments, the AVAX sent and the most
-          the fee can be. A client that cannot ask gets a refusal, and a tool call your client stops
-          waiting for sends nothing.
+          transaction while it is not set, your MCP client asks you to approve it. The question
+          shows the chain, the contract, the function's selector, the arguments, the AVAX sent and
+          the most the fee can be. A client that cannot ask gets a refusal, and a tool call your
+          client stops waiting for sends nothing.
         </li>
       </UL>
       <P>
         The caps count AVAX: a token transfer sends none, so set <C>AVAKIT_CONFIRM_ABOVE</C> to{" "}
         <C>0</C> to confirm every transaction. Every decision is written to an audit log in{" "}
         <C>~/.avakit/audit</C> before anything goes out, each line chained to the one before by its
-        SHA-256 hash. <C>agent_activity</C> shows it, and{" "}
-        <C>npx @avakit/mcp audit &lt;file&gt;</C> reads every transaction in a log back from the
-        chain and compares it, so a log rewritten with fresh hashes is caught too. The{" "}
+        SHA-256 hash. <C>agent_activity</C> shows it, and <C>npx @avakit/mcp audit &lt;file&gt;</C>{" "}
+        reads every transaction in a log back from the chain and compares it, so a log rewritten
+        with fresh hashes is caught too. The{" "}
         <A href="https://github.com/mericcintosun/AvaKit/tree/main/packages/mcp#spending-limits-a-persons-confirmation-and-the-audit-log">
           package README
         </A>{" "}
