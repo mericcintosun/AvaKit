@@ -124,17 +124,19 @@ deployed commit.
    - Evidence: `packages/create-avalanche-app/templates/eerc-token/app/providers.tsx:133`;
      `packages/core/src/chains.ts` (`rpcUrls`).
    - Closes when: `eerc-token` builds its wagmi transport with `getRpcTransport`.
-7. **The MCP write limits hold per call only.** *Medium.* From `@avakit/mcp` 0.3.0,
-   `write_contract` calls only the contracts the server deployed in its session or that
-   `AVAKIT_WRITE_ALLOWLIST` lists, and one call sends at most `AVAKIT_MAX_VALUE` AVAX. There
-   is no daily or session cap, no list of allowed functions, no gas cap and no confirmation
-   by a person. A contract the server deployed can pass on the calls and the AVAX it
-   receives.
-   - Evidence: `packages/mcp/src/limits.ts:30-33`; `packages/mcp/README.md`, "What they do
-     not do".
-   - Closes when: the policy layer of deliverable D1 in `docs/team1/milestone.md` ships:
-     caps per call, session and day, allowlists of methods, a gas cap, human confirmation
-     above a threshold, and a hash-chained audit log.
+7. **The MCP spending limits count AVAX only.** *Low.* From `@avakit/mcp` 0.4.0 every
+   transaction is held to caps per call, session and day, a list of allowed functions, a fee
+   cap and a person's confirmation above a threshold, and every decision is in a
+   hash-chained audit log. Those caps count AVAX: a token transfer or approval sends none,
+   so it is bounded only by the list of functions and, with `AVAKIT_CONFIRM_ABOVE=0`, by a
+   person. There are no token (USDC) caps and no list of payment hosts yet. The day's
+   limit is counted from audit files, so it lasts across restarts only while the agent
+   cannot write that folder. A contract the server deployed can still pass on the calls
+   and the AVAX it receives.
+   - Evidence: `packages/mcp/src/policy/`; `packages/mcp/README.md`, "Spending limits, a
+     person's confirmation and the audit log".
+   - Closes when: token caps and an allowlist of payment hosts ship with the server's
+     payment tools.
 
 ## Validation
 
