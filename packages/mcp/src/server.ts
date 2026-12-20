@@ -1064,7 +1064,8 @@ AvaKit is an open-source, AI-native Avalanche developer toolkit.
 
 ## Scaffolding
 - \`scaffold_app\` (this MCP) or \`npm create avalanche-app@latest\`
-- Templates: minimal, nft-mint, token-gated-app, erc20-token, icm-messenger, eerc-token, l1-launch, token-bridge
+- Templates: minimal, nft-mint, token-gated-app, erc20-token, x402-api, icm-messenger, eerc-token, l1-launch, token-bridge
+- x402-api is a paid API that agents pay per request in USDC: scaffold it, set X402_PAY_TO in its .env.local, \`npm run dev\`, then pay http://localhost:3000/api/snapshot with \`x402_pay\`.
 - Each app ships shadcn/ui (black & white + dark/light), a wallet chooser (zero-setup burner + social login + injected), and CLAUDE.md/llms.txt/.cursor rules.
 
 ## Deploying and calling contracts from this MCP server

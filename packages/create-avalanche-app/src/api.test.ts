@@ -79,6 +79,7 @@ describe("template chains", () => {
       "icm-messenger": ["fuji"],
       "l1-launch": ["fuji"],
       "token-bridge": ["fuji"],
+      "x402-api": ["fuji", "c-chain"],
     });
   });
 
@@ -140,6 +141,7 @@ describe("template status", () => {
       "icm-messenger": "experimental",
       "l1-launch": "experimental",
       "token-bridge": "experimental",
+      "x402-api": "stable",
     });
   });
 

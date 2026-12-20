@@ -212,7 +212,7 @@ describe("the built server, started where only create-avalanche-app resolves", (
     const templates = await mcp.callTool("list_templates");
     expect(templates.isError).toBe(false);
     const ids = (JSON.parse(templates.text) as { id: string }[]).map((template) => template.id);
-    expect(ids).toHaveLength(8);
+    expect(ids).toHaveLength(9);
     expect(ids).toContain("nft-mint");
 
     // Input validation is the SDK's and zod's, and the checksum is viem's.

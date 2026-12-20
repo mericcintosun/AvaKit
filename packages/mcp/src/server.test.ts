@@ -258,6 +258,7 @@ describe("list_templates", () => {
       "nft-mint",
       "token-bridge",
       "token-gated-app",
+      "x402-api",
     ]);
     for (const template of templates) {
       expect(template.chains, template.id).toContain("fuji");

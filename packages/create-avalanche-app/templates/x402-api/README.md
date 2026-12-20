@@ -1,0 +1,51 @@
+# __PROJECT_NAME__
+
+A paid API on Avalanche, scaffolded with [AvaKit](https://github.com/mericcintosun/AvaKit). Each request to `/api/snapshot` costs $0.001 in USDC, paid with [x402](https://www.x402.org): the client signs a USDC authorization, the route answers, and the payment is settled on chain. No account and no API key, for you or for whoever pays.
+
+## Getting started
+
+The commands are written for npm; pnpm and bun work as well, and Yarn if you chose it when you
+created the app.
+
+```bash
+# 1. say who is paid: the address that receives the USDC (an address, not a key)
+cp .env.example .env.local
+#    → set X402_PAY_TO in .env.local
+
+# 2. run it
+npm run dev    # http://localhost:3000
+```
+
+The page shows the price, who is paid, who settles the payments, how to pay, and the payments received since the server started. Until `X402_PAY_TO` is set, the paid route answers 503 and the page says what is missing.
+
+This app runs on the chain it was scaffolded for: `__CHAIN_CONST__` from `@avakit/core/chains` (`fuji` is the Avalanche Fuji testnet, `cChain` is the Avalanche C-Chain, where the USDC is real).
+
+## Pay it
+
+- **With an AI agent.** Add AvaKit's MCP server (`claude mcp add avakit -- npx -y @avakit/mcp` for Claude Code) and ask: *"Pay http://localhost:3000/api/snapshot with x402 and show me what it returns."* Its `x402_pay` tool pays within limits the person running it sets, and checks the settlement on chain. On Fuji its temporary test wallet needs test USDC: [faucet.circle.com](https://faucet.circle.com) gives it for free (choose Avalanche Fuji), and the agent's `wallet_status` tool shows the address.
+- **From the command line.** `curl -i http://localhost:3000/api/snapshot` answers 402, with the price in the `PAYMENT-REQUIRED` header.
+- **From code.** `@x402/fetch` pays for you with any wallet that holds USDC; the page shows the snippet.
+
+## Who settles a payment
+
+Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By default PayAI's public facilitator does it: no account and no key, free on Fuji, and on the C-Chain free for a first allowance of settlements per receiving address (see [docs.payai.network](https://docs.payai.network)). `X402_FACILITATOR_URL` picks another one; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator.
+
+## Make it your API
+
+Replace `snapshot` in `app/api/snapshot/route.ts` with what your API sells, and set its price with `X402_PRICE`. `withX402` settles a payment only when your handler answers with a status below 400, so a client is not charged for an error. The settings are in `lib/x402.ts`.
+
+## Stack
+
+Next.js 16 · `@x402/next` · `@x402/core` · `@x402/evm` · `@avakit/core` · viem · shadcn/ui · next-themes
+
+## Project layout
+
+- `app/api/snapshot/route.ts` — the paid route
+- `app/api/payments/route.ts` — the payments settled since the server started (free)
+- `lib/x402.ts` — price, who is paid, who settles, and the x402 server
+- `components/paid-api.tsx` — the page
+- `app/globals.css` — shadcn tokens (black & white)
+
+## AI-native
+
+This project ships with `CLAUDE.md`, `llms.txt`, and `.cursor/rules` so Claude Code / Cursor already understand AvaKit, x402 and the project conventions.

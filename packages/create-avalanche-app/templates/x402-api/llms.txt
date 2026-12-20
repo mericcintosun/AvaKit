@@ -1,0 +1,29 @@
+# __PROJECT_NAME__
+
+> A paid API on Avalanche, scaffolded with AvaKit. GET /api/snapshot costs a price in USDC per request, paid with x402 (HTTP 402 Payment Required) using the official x402 v2 packages (@x402/next, @x402/core, @x402/evm). Fuji testnet by default; the C-Chain with real USDC when scaffolded for it.
+
+## Files
+
+- [lib/x402.ts](lib/x402.ts): settings from the environment (X402_PAY_TO, X402_PRICE, X402_FACILITATOR_URL, X402_SETTLER_KEY, X402_RPC_URL) and the x402 resource server
+- [app/api/snapshot/route.ts](app/api/snapshot/route.ts): the paid route, wrapped in withX402
+- [app/api/payments/route.ts](app/api/payments/route.ts): payments settled since the server started
+- [components/paid-api.tsx](components/paid-api.tsx): the page
+- [.env.example](.env.example): every setting, explained
+
+## How a payment works
+
+1. A request without payment gets 402 with a PAYMENT-REQUIRED header: scheme "exact", network eip155:43113 (Fuji) or eip155:43114 (C-Chain), USDC, the amount, and X402_PAY_TO.
+2. The client signs an EIP-3009 transferWithAuthorization for that amount and repeats the request with a PAYMENT-SIGNATURE header.
+3. The route runs; when it answered below 400, a facilitator (PayAI by default, no account) or this server (X402_SETTLER_KEY) settles the payment on chain, and the answer carries a PAYMENT-RESPONSE header with the transaction.
+
+## Paying it
+
+- AvaKit MCP: x402_quote (the price, signs nothing) and x402_pay (pays within the operator's limits, checks the settlement on chain).
+- Code: @x402/fetch wrapFetchWithPaymentFromConfig with an ExactEvmScheme for the network.
+- Test USDC on Fuji: https://faucet.circle.com
+
+## Docs
+
+- x402: https://www.x402.org
+- AvaKit: https://github.com/mericcintosun/AvaKit
+- Avalanche Builder Hub: https://build.avax.network/llms.txt

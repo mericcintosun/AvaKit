@@ -99,7 +99,7 @@ That is three attempts at most, ten seconds each, with a randomised pause betwee
 
 | Tool | Description |
 | --- | --- |
-| `scaffold_app` | Create an Avalanche dapp from any of the 8 templates (`list_templates` returns the current set). The result lists `artifacts`, the paths of the project's compiled contracts |
+| `scaffold_app` | Create an Avalanche dapp from any of the 9 templates (`list_templates` returns the current set). The result lists `artifacts`, the paths of the project's compiled contracts |
 | `list_templates` | List available templates, with the chains each one supports |
 | `read_chain` | Read a balance, a transaction receipt, or a contract view function, given as `artifactPath` or as `abi` like `write_contract` |
 | `deploy_contract` | Deploy a compiled contract, given as `artifactPath` or as `abi` + `bytecode`. No key needed on Fuji; mainnet needs your own key, `confirm: true` **and** `AVAKIT_ALLOW_MAINNET=1` in the server's environment |

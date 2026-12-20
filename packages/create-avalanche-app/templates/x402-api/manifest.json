@@ -1,0 +1,7 @@
+{
+  "id": "x402-api",
+  "title": "x402 paid API",
+  "description": "An API that AI agents pay per request in USDC with x402, settled on Avalanche",
+  "contracts": false,
+  "chains": ["fuji", "c-chain"]
+}

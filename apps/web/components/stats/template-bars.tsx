@@ -4,10 +4,10 @@ import { cn } from "@/lib/utils";
 /**
  * Successful scaffolds by template.
  *
- * A table with an inline bar rather than a chart: eight templates all carry
+ * A table with an inline bar rather than a chart: nine templates all carry
  * meaning, and past ~7 classes the honest form is a table. It also sidesteps the
  * palette problem — identity comes from the row label, so one accent hue is all
- * this needs, where a pie would have demanded eight distinguishable colors we
+ * this needs, where a pie would have demanded nine distinguishable colors we
  * don't have and shouldn't invent.
  *
  * A row keyed `other` is the collector's bucket for template ids it does not

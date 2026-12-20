@@ -5,6 +5,7 @@ import {
   Coins,
   EyeOff,
   Frame,
+  HandCoins,
   LayoutDashboard,
   Lock,
   Palette,
@@ -58,7 +59,7 @@ export const FEEDBACK_FORM_URL =
 // Icons per surface / recommender goal — invariant across locales.
 const SURFACE_ICONS = [Boxes, Wallet, Terminal, Bot, LayoutDashboard];
 const FEATURE_ICONS = [Sparkles, Bot, Palette, Rocket, ShieldCheck, Boxes];
-const GOAL_ICONS = [Wallet, Frame, Coins, Lock, EyeOff, Send, Rocket, ArrowLeftRight];
+const GOAL_ICONS = [Wallet, Frame, Coins, Lock, EyeOff, Send, Rocket, ArrowLeftRight, HandCoins];
 
 /**
  * Where a template runs. "fuji": on the Fuji testnet, with nothing else to
@@ -146,6 +147,14 @@ const TEMPLATE_META: {
     mainnet: false,
     experimental: true,
   },
+  {
+    id: "x402-api",
+    contracts: false,
+    art: "/x402.jpg",
+    runsOn: "fuji",
+    mainnet: true,
+    experimental: false,
+  },
 ];
 // The recommender goal at index i maps to TEMPLATE_META[i]'s id.
 const GOAL_TEMPLATE_IDS = [
@@ -157,6 +166,7 @@ const GOAL_TEMPLATE_IDS = [
   "icm-messenger",
   "l1-launch",
   "token-bridge",
+  "x402-api",
 ];
 // The tools @avakit/mcp registers, in the order the docs list them. The
 // descriptions in `mcp.tools` below are matched to these by position.
@@ -321,7 +331,7 @@ const EN: Strings = {
       tagline: "One-command scaffolder",
       points: [
         "One command → a working dapp on the Fuji testnet",
-        "Eight templates, from a first transaction to your own L1",
+        "Nine templates, from a first transaction to your own L1",
         "Ships CLAUDE.md / llms.txt / .cursor rules",
       ],
     },
@@ -447,7 +457,7 @@ const EN: Strings = {
   steps: [
     {
       title: "Scaffold",
-      body: "Run one command, or ask your coding agent. Pick from eight templates: a wallet, an NFT mint, a confidential token, your own L1, a cross-chain bridge, and more.",
+      body: "Run one command, or ask your coding agent. Pick from nine templates: a wallet, an NFT mint, a confidential token, a paid API for AI agents, your own L1, a cross-chain bridge, and more.",
       code: "npm create avalanche-app@latest my-app",
     },
     {
@@ -476,7 +486,7 @@ const EN: Strings = {
   templatesPage: {
     eyebrow: "Templates",
     title: "Start from a working example",
-    lead: "Every template is a working app: shadcn/ui, a wallet chooser, dark and light themes, and AI context files for Claude Code and Cursor. Five run on the Fuji testnet; three run on a local devnet and need Avalanche CLI.",
+    lead: "Every template is a working app: shadcn/ui, dark and light themes, and AI context files for Claude Code and Cursor, and every dapp has a wallet chooser. Six run on the Fuji testnet; three run on a local devnet and need Avalanche CLI.",
     more: "Want another template? Contributions are welcome: each one is a folder with a manifest.json under packages/create-avalanche-app/templates.",
     runsOn: {
       fuji: "Fuji testnet",
@@ -568,6 +578,16 @@ const EN: Strings = {
         "Home/Remote contracts compiled from ava-labs/icm-contracts",
       ],
     },
+    {
+      title: "Paid API (x402)",
+      description:
+        "An API that AI agents pay per request in USDC with x402: no account and no API key, for you or for them. A public facilitator settles each payment on Avalanche, or your own server does.",
+      highlights: [
+        "The official x402 v2 packages (@x402/next)",
+        "Test USDC on Fuji, real USDC on the C-Chain",
+        "Paid by an agent through AvaKit's MCP server",
+      ],
+    },
   ],
   recommender: {
     eyebrow: "Find your starting point",
@@ -584,6 +604,7 @@ const EN: Strings = {
       "Send cross-chain messages",
       "Launch my own L1",
       "Bridge tokens across L1s",
+      "Charge AI agents per request",
     ],
   },
   mcp: {
@@ -708,7 +729,7 @@ const TR: Strings = {
       tagline: "Tek komutluk scaffolder",
       points: [
         "Tek komut → Fuji testnet'te çalışan bir dapp",
-        "Sekiz şablon: ilk işlemden kendi L1'ine",
+        "Dokuz şablon: ilk işlemden kendi L1'ine",
         "CLAUDE.md / llms.txt / .cursor kuralları ile gelir",
       ],
     },
@@ -834,7 +855,7 @@ const TR: Strings = {
   steps: [
     {
       title: "Kur",
-      body: "Tek komut çalıştır ya da kodlama ajanına söyle. Sekiz şablondan seç: bir cüzdan, bir NFT mint, gizli bir token, kendi L1'in, zincirler-arası bir köprü ve dahası.",
+      body: "Tek komut çalıştır ya da kodlama ajanına söyle. Dokuz şablondan seç: bir cüzdan, bir NFT mint, gizli bir token, yapay zekâ ajanları için ücretli bir API, kendi L1'in, zincirler-arası bir köprü ve dahası.",
       code: "npm create avalanche-app@latest my-app",
     },
     {
@@ -863,7 +884,7 @@ const TR: Strings = {
   templatesPage: {
     eyebrow: "Şablonlar",
     title: "Çalışan bir örnekten başla",
-    lead: "Her şablon çalışan bir uygulamadır: shadcn/ui, cüzdan seçici, dark/light tema ve Claude Code ile Cursor için AI bağlam dosyaları. Beşi Fuji testnet'te çalışır; üçü yerel bir devnet'te çalışır ve Avalanche CLI ister.",
+    lead: "Her şablon çalışan bir uygulamadır: shadcn/ui, dark/light tema ve Claude Code ile Cursor için AI bağlam dosyaları; her dapp'te bir cüzdan seçici de vardır. Altısı Fuji testnet'te çalışır; üçü yerel bir devnet'te çalışır ve Avalanche CLI ister.",
     more: "Başka bir şablon mu istiyorsun? Katkılar açık: her şablon, packages/create-avalanche-app/templates altında manifest.json içeren bir klasördür.",
     runsOn: {
       fuji: "Fuji testnet",
@@ -954,6 +975,16 @@ const TR: Strings = {
         "ava-labs/icm-contracts'tan derlenen Home/Remote kontratları",
       ],
     },
+    {
+      title: "Ücretli API (x402)",
+      description:
+        "Yapay zekâ ajanlarının her istek için x402 ile USDC ödediği bir API: ne senin ne de onların hesaba ya da API anahtarına ihtiyacı var. Her ödemeyi Avalanche'ta herkese açık bir aracı ya da kendi sunucun zincire yazar.",
+      highlights: [
+        "Resmi x402 v2 paketleri (@x402/next)",
+        "Fuji'de test USDC'si, C-Chain'de gerçek USDC",
+        "AvaKit'in MCP sunucusuyla bir ajan öder",
+      ],
+    },
   ],
   recommender: {
     eyebrow: "Başlangıç noktanı bul",
@@ -970,6 +1001,7 @@ const TR: Strings = {
       "Zincirler-arası mesaj gönder",
       "Kendi L1'imi başlat",
       "L1'ler arası token köprüle",
+      "Yapay zekâ ajanlarından istek başına ücret al",
     ],
   },
   mcp: {

@@ -80,7 +80,8 @@ function helpText(templates: readonly TemplateInfo[]): string {
     "",
     "Options:",
     "  -t, --template <id>     minimal | nft-mint | token-gated-app | erc20-token |",
-    "                          icm-messenger | eerc-token | l1-launch | token-bridge",
+    "                          x402-api | icm-messenger | eerc-token | l1-launch |",
+    "                          token-bridge",
     ...(experimentalTemplates
       ? [`                          experimental: ${experimentalTemplates}`]
       : []),
@@ -112,6 +113,7 @@ const TEMPLATE_ORDER = [
   "nft-mint",
   "token-gated-app",
   "erc20-token",
+  "x402-api",
   "icm-messenger",
   "token-bridge",
   "eerc-token",

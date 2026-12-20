@@ -318,7 +318,7 @@ assert.deepEqual(tools, [
 const listed = await mcp.callTool("list_templates");
 assert.equal(listed.isError, false, listed.text);
 const templates = JSON.parse(listed.text).map((template) => template.id);
-assert.equal(templates.length, 8, `expected eight templates, got ${templates.join(", ")}`);
+assert.equal(templates.length, 9, `expected nine templates, got ${templates.join(", ")}`);
 assert.ok(templates.includes("nft-mint"));
 
 const scaffolded = await mcp.callTool("scaffold_app", { name: "smoke-nft", template: "nft-mint" });
