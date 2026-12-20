@@ -18,6 +18,7 @@ import {
   type Hex,
   parseAbiItem,
   parseEther,
+  parseUnits,
   toFunctionSelector,
   toFunctionSignature,
 } from "viem";
@@ -36,7 +37,24 @@ export const METHOD_ALLOWLIST_ENV = "AVAKIT_METHOD_ALLOWLIST";
 /** Above this many AVAX (sends and the most in fees), a person confirms the transaction first. */
 export const CONFIRM_ABOVE_ENV = "AVAKIT_CONFIRM_ABOVE";
 
+// ── x402 payments, in USDC ───────────────────────────────────────────────────
+/** The most USDC one x402 payment may be. */
+export const MAX_USDC_PAYMENT_ENV = "AVAKIT_MAX_USDC_PAYMENT";
+export const DEFAULT_MAX_USDC_PAYMENT = "0.1";
+/** The most USDC this server process may pay on one chain. */
+export const MAX_USDC_SESSION_ENV = "AVAKIT_MAX_USDC_SESSION";
+/** The most USDC one wallet may pay on one chain in a UTC day, counted over this machine's audit logs. */
+export const MAX_USDC_DAY_ENV = "AVAKIT_MAX_USDC_DAY";
+export const DEFAULT_MAX_USDC_DAY = "1";
+/** Above this many USDC, a person confirms the payment first. */
+export const CONFIRM_USDC_ABOVE_ENV = "AVAKIT_CONFIRM_USDC_ABOVE";
+/** The hosts the x402 tools may contact and pay. Unset: this machine only. `*`: any. */
+export const PAYMENT_HOSTS_ENV = "AVAKIT_PAYMENT_HOSTS";
+/** USDC's decimals on both chains: an amount is counted in millionths. */
+export const USDC_DECIMALS = 6;
+
 const NOTHING_SENT = "Nothing was signed or sent.";
+const NOTHING_PAID = "Nothing was signed or paid.";
 
 /** A whole number of AVAX, or one with up to 18 decimals: what a wei amount can say exactly. */
 const AVAX_AMOUNT = /^\d{1,30}(\.\d{1,18})?$/;
@@ -150,4 +168,106 @@ export function methodAllowlist(env: NodeJS.ProcessEnv = process.env): MethodAll
     selectors.set(toFunctionSelector(signature), signature);
   }
   return { any: false, selectors };
+}
+
+/** A whole number of USDC, or one with up to 6 decimals: what USDC can pay exactly. */
+const USDC_AMOUNT = /^\d{1,15}(\.\d{1,6})?$/;
+
+/** An amount of USDC from the environment in millionths, `fallback` while unset, undefined for none. */
+function usdcAmount(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: string | undefined,
+): bigint | undefined {
+  const configured = env[name]?.trim() ?? "";
+  if (configured === "") {
+    return fallback === undefined ? undefined : parseUnits(fallback, USDC_DECIMALS);
+  }
+  if (!USDC_AMOUNT.test(configured)) {
+    throw new PolicyRefusal(
+      `${name} in the server environment is not an amount of USDC such as 0.5, so the x402 tools ` +
+        "pay nothing until the person running the server fixes it" +
+        `${fallback === undefined ? " or removes it" : `, or removes it for the default of ${fallback} USDC`}. ` +
+        NOTHING_PAID,
+      "misconfigured",
+    );
+  }
+  return parseUnits(configured, USDC_DECIMALS);
+}
+
+/** AVAKIT_MAX_USDC_PAYMENT in millionths of a USDC, 0.1 USDC while unset. */
+export function maxUsdcPayment(env: NodeJS.ProcessEnv = process.env): bigint {
+  return usdcAmount(env, MAX_USDC_PAYMENT_ENV, DEFAULT_MAX_USDC_PAYMENT) as bigint;
+}
+
+/** AVAKIT_MAX_USDC_SESSION in millionths of a USDC, or undefined: no limit per session while unset. */
+export function maxUsdcSession(env: NodeJS.ProcessEnv = process.env): bigint | undefined {
+  return usdcAmount(env, MAX_USDC_SESSION_ENV, undefined);
+}
+
+/** AVAKIT_MAX_USDC_DAY in millionths of a USDC, 1 USDC while unset. */
+export function maxUsdcDay(env: NodeJS.ProcessEnv = process.env): bigint {
+  return usdcAmount(env, MAX_USDC_DAY_ENV, DEFAULT_MAX_USDC_DAY) as bigint;
+}
+
+/**
+ * Above how many millionths of a USDC a payment on `chain` needs a person's
+ * confirmation: AVAKIT_CONFIRM_USDC_ABOVE on every chain once it is set. While
+ * it is not set, every mainnet payment is confirmed (0) and a testnet one never is.
+ */
+export function confirmUsdcAbove(
+  chain: AvaChain,
+  env: NodeJS.ProcessEnv = process.env,
+): bigint | undefined {
+  const configured = usdcAmount(env, CONFIRM_USDC_ABOVE_ENV, undefined);
+  if (configured !== undefined) return configured;
+  return isMainnet(chain) ? 0n : undefined;
+}
+
+/** The hosts that count as this machine: what the x402 tools may pay while the list is not set. */
+export const LOCAL_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
+/**
+ * The hosts AVAKIT_PAYMENT_HOSTS lets the x402 tools contact and pay: any, or
+ * these. An entry is a host name as a URL has it (`api.example.com`,
+ * `127.0.0.1`, `[::1]`), or `*.` and a domain for every host under it, never
+ * the domain itself. No scheme, port or path.
+ */
+export type PaymentHosts = { any: true } | { any: false; hosts: readonly string[] };
+
+/** A host name, or `*.` and a domain: letters, digits, hyphens and dots, or an IP in brackets. */
+const HOST_ENTRY =
+  /^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const IPV6_ENTRY = /^\[[0-9a-f:.]+\]$/;
+
+/** AVAKIT_PAYMENT_HOSTS, read: unset or empty is this machine only, `*` is any host. */
+export function paymentHosts(env: NodeJS.ProcessEnv = process.env): PaymentHosts {
+  const configured = env[PAYMENT_HOSTS_ENV]?.trim() ?? "";
+  if (configured === "") return { any: false, hosts: LOCAL_HOSTS };
+  const hosts: string[] = [];
+  for (const [index, raw] of configured.split(",").entries()) {
+    const entry = raw.trim().toLowerCase();
+    if (entry === "") continue;
+    if (entry === "*") return { any: true };
+    if (!HOST_ENTRY.test(entry) && !IPV6_ENTRY.test(entry)) {
+      throw new PolicyRefusal(
+        `${PAYMENT_HOSTS_ENV} in the server environment is not a comma-separated list of host ` +
+          `names such as api.example.com or *.example.com, without a scheme, port or path (entry ` +
+          `${index + 1} is not one), so the x402 tools pay nothing until the person running the ` +
+          `server fixes it. ${NOTHING_PAID}`,
+        "misconfigured",
+      );
+    }
+    hosts.push(entry);
+  }
+  return { any: false, hosts };
+}
+
+/** Whether `host` (a URL's `hostname`, lowercase) is one `allowed` lets through. */
+export function hostAllowed(allowed: PaymentHosts, host: string): boolean {
+  if (allowed.any) return true;
+  const name = host.toLowerCase();
+  return allowed.hosts.some((entry) =>
+    entry.startsWith("*.") ? name.endsWith(entry.slice(1)) : name === entry,
+  );
 }

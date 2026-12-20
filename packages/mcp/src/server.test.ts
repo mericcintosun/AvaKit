@@ -33,14 +33,14 @@ const TOOLS = [
   "wallet_status",
   "write_contract",
 ]
-  .concat("agent_activity")
+  .concat("agent_activity", "x402_quote", "x402_pay")
   .sort();
 
-/** The tools that put a signature on something. */
+/** The tools that put a signature on a transaction. */
 const SIGNING_TOOLS = ["deploy_contract", "write_contract"];
 
 describe("the tool surface", () => {
-  it("exposes exactly the nine documented tools", async () => {
+  it("exposes exactly the eleven documented tools", async () => {
     const { tools } = await mcp.client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS);
     for (const tool of tools) {
@@ -52,7 +52,7 @@ describe("the tool surface", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     // The table under "## Tools"; the tables of arguments further down are not it.
     const section = readme.split(/^## /m).find((part) => part.startsWith("Tools\n")) ?? "";
-    const documented = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((match) => match[1]);
+    const documented = [...section.matchAll(/^\| `([a-z0-9_]+)` \|/gm)].map((match) => match[1]);
     expect(documented.sort()).toEqual(TOOLS);
   });
 
@@ -130,7 +130,7 @@ describe("the tool surface", () => {
     ]) {
       expect(annotations[name], name).toEqual({ readOnlyHint: true });
     }
-    for (const name of SIGNING_TOOLS) {
+    for (const name of [...SIGNING_TOOLS, "x402_pay"]) {
       expect(annotations[name], name).toEqual({
         readOnlyHint: false,
         destructiveHint: false,
@@ -138,6 +138,8 @@ describe("the tool surface", () => {
         openWorldHint: true,
       });
     }
+    // It signs nothing, but it does reach a server elsewhere.
+    expect(annotations.x402_quote).toEqual({ readOnlyHint: true, openWorldHint: true });
     expect(annotations.scaffold_app).toEqual({
       readOnlyHint: false,
       destructiveHint: false,
@@ -167,14 +169,19 @@ describe("the documentation", () => {
       "AVAKIT_ALLOW_MAINNET",
       "AVAKIT_AUDIT_DIR",
       "AVAKIT_CONFIRM_ABOVE",
+      "AVAKIT_CONFIRM_USDC_ABOVE",
       "AVAKIT_DEPLOYER_KEY",
       "AVAKIT_FAUCET_URL",
       "AVAKIT_MAX_FEE",
       "AVAKIT_MAX_SPEND_DAY",
       "AVAKIT_MAX_SPEND_SESSION",
+      "AVAKIT_MAX_USDC_DAY",
+      "AVAKIT_MAX_USDC_PAYMENT",
+      "AVAKIT_MAX_USDC_SESSION",
       "AVAKIT_MAX_VALUE",
       "AVAKIT_MCP_ROOT",
       "AVAKIT_METHOD_ALLOWLIST",
+      "AVAKIT_PAYMENT_HOSTS",
       "AVAKIT_TEST_WALLET",
       "AVAKIT_WRITE_ALLOWLIST",
     ]);
@@ -518,6 +525,7 @@ describe("wallet_status", () => {
       chain: "fuji",
       balanceWei: "1234500000000000000",
       balanceAvax: "1.2345",
+      balanceUsdc: "0",
     });
 
     const onMainnet = await mcp.call("wallet_status", { chain: "c-chain" });
@@ -527,6 +535,7 @@ describe("wallet_status", () => {
       chain: "c-chain",
       balanceWei: "7",
       balanceAvax: "0.000000000000000007",
+      balanceUsdc: "0",
       // A wallet is one of the three things a mainnet call needs.
       note: "A call on Avalanche C-Chain also needs confirm:true and AVAKIT_ALLOW_MAINNET=1 in the server environment, which is not set.",
     });
@@ -535,9 +544,12 @@ describe("wallet_status", () => {
       note: expect.stringMatching(/which is set\.$/),
     });
 
-    // It only looked: a balance read per call, and nothing else on either chain.
-    expect(net.fuji.calls.map((call) => call.method)).toEqual(["eth_getBalance"]);
-    expect([...new Set(net.cChain.calls.map((call) => call.method))]).toEqual(["eth_getBalance"]);
+    // It only looked: two balance reads per call (AVAX, then USDC), and nothing else on either chain.
+    expect(net.fuji.calls.map((call) => call.method)).toEqual(["eth_getBalance", "eth_call"]);
+    expect([...new Set(net.cChain.calls.map((call) => call.method))]).toEqual([
+      "eth_getBalance",
+      "eth_call",
+    ]);
     expect(net.faucet.requests).toEqual([]);
   });
 

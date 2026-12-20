@@ -1,6 +1,6 @@
 # @avakit/mcp
 
-The [AvaKit](https://github.com/mericcintosun/AvaKit) MCP server — scaffold, deploy, mint, and read Avalanche from Claude Code / Cursor over the [Model Context Protocol](https://modelcontextprotocol.io).
+The [AvaKit](https://github.com/mericcintosun/AvaKit) MCP server — scaffold, deploy, mint, pay x402 APIs in USDC, and read Avalanche from Claude Code / Cursor over the [Model Context Protocol](https://modelcontextprotocol.io).
 
 Avalanche's official MCP server is read-only: it looks things up and never signs. This one also performs **write actions** — it creates a dapp, deploys a contract and sends contract calls — on a testnet, behind explicit gates: a wallet that can only sign for Fuji, three separate requirements before anything touches mainnet and, from 0.3.0, contract calls only to the contracts it deployed itself or that you list and a limit on the AVAX one call can send. (0.2.1 and earlier call any contract and, with your own key on Fuji, send any value.)
 
@@ -104,12 +104,14 @@ That is three attempts at most, ten seconds each, with a randomised pause betwee
 | `read_chain` | Read a balance, a transaction receipt, or a contract view function, given as `artifactPath` or as `abi` like `write_contract` |
 | `deploy_contract` | Deploy a compiled contract, given as `artifactPath` or as `abi` + `bytecode`. No key needed on Fuji; mainnet needs your own key, `confirm: true` **and** `AVAKIT_ALLOW_MAINNET=1` in the server's environment |
 | `write_contract` | Send a state-changing contract call — mint, transfer, approve — after simulating it, to a contract the server deployed in this session or one you list in `AVAKIT_WRITE_ALLOWLIST`. Signs the way `deploy_contract` does |
-| `wallet_status` | Show which wallet would sign on a chain, where it comes from, and its balance. Sends nothing |
-| `agent_activity` | Show what `deploy_contract` and `write_contract` did in this session, from the [audit log](#the-audit-log): every transaction refused, confirmed, signed or mined, what each wallet has spent, and the limits in force. Sends nothing |
+| `x402_quote` | Ask what an [x402](#paying-x402-apis-in-usdc) resource costs, without paying: the server's offers, and whether `x402_pay` would pay each one. Signs nothing |
+| `x402_pay` | Pay for an x402 resource in USDC on Fuji or the C-Chain, within the [payment limits](#paying-x402-apis-in-usdc), check the settlement on chain, and return what the server answered |
+| `wallet_status` | Show which wallet would sign on a chain, where it comes from, and its balance in AVAX and USDC. Sends nothing |
+| `agent_activity` | Show what `deploy_contract`, `write_contract` and `x402_pay` did in this session, from the [audit log](#the-audit-log): every transaction and payment refused, confirmed, signed, mined or settled, what each wallet has spent in AVAX and USDC, and the limits in force. Sends nothing |
 | `estimate_gas` | Estimate gas for a call before you send it |
 | `get_context` | AvaKit + Avalanche coding context and doc links |
 
-Every tool takes a strict set of arguments: one it does not declare is rejected, not ignored. Each also carries MCP annotations, so a client can ask you before a write: the two signing tools are marked as not read-only and as reaching outside your machine, `scaffold_app` as writing locally, and the rest as read-only.
+Every tool takes a strict set of arguments: one it does not declare is rejected, not ignored. Each also carries MCP annotations, so a client can ask you before a write: the two signing tools and `x402_pay` are marked as not read-only and as reaching outside your machine, `x402_quote` as read-only but reaching outside your machine, `scaffold_app` as writing locally, and the rest as read-only.
 
 ## Deploying and calling contracts
 
@@ -296,9 +298,9 @@ The function and the fee are checked again by the signer at the moment of signin
 
 ### The audit log
 
-Every decision the two signing tools make is written to a file before anything goes out: a refusal with the limit that made it, a person's yes or no, a tool call cancelled before it was signed, a signed transaction with its hash, and what became of it (mined with its status and fee, rejected by the node, or not confirmed yet). A transaction whose entry cannot be written is not sent.
+Every decision the two signing tools and `x402_pay` make is written to a file before anything goes out: a refusal with the limit that made it, a person's yes or no, a tool call cancelled before it was signed, a signed transaction with its hash, and what became of it (mined with its status and fee, rejected by the node, or not confirmed yet). For a payment: the authorization signed (`authorized`, with its nonce and expiry), then `settled` with the transaction that moved the USDC, or `unsettled` with the reason. A transaction or payment whose entry cannot be written is not made.
 
-The files are in `~/.avakit/audit`, or the folder `AVAKIT_AUDIT_DIR` names, which has to be an absolute path: one file per server process, `<start time>-<process id>.jsonl`, with one JSON object per line. They hold addresses, transaction hashes, amounts, function signatures and selectors, and the messages the tools returned, and never a key or a call's arguments.
+The files are in `~/.avakit/audit`, or the folder `AVAKIT_AUDIT_DIR` names, which has to be an absolute path: one file per server process, `<start time>-<process id>.jsonl`, with one JSON object per line. They hold addresses, transaction hashes, amounts, function signatures and selectors, the URL of what was paid for without its query, and the messages the tools returned, and never a key, a call's arguments or what a paid server answered.
 
 The day's limit is counted from these files, so it lasts across restarts only while the agent cannot write the folder: deleting a file gives back what it recorded. Keep the folder outside any project an agent works in, which is why a relative `AVAKIT_AUDIT_DIR` is refused. A file that no longer checks out still counts every transaction it says was signed, at the most it could cost, so editing one cannot lower the count. A file with an amount that cannot be read stops both signing tools until it is moved away.
 
@@ -308,9 +310,43 @@ Each entry carries the SHA-256 hash of the one before it (`prev`) and its own (`
 npx @avakit/mcp audit ~/.avakit/audit/2026-12-19T10-00-00-000Z-4242.jsonl
 ```
 
-It checks the hashes, then reads every transaction the file names back from Fuji or the C-Chain and compares the signing address, the contract, the nonce and the value, and for a mined transaction its status, block and fee. A transaction the log says the node rejected must not be on the chain. It prints what does not match and exits with `1`, or with `0` when everything matches. It signs and sends nothing.
+It checks the hashes, then reads every transaction the file names back from Fuji or the C-Chain and compares the signing address, the contract, the nonce and the value, and for a mined transaction its status, block and fee. A transaction the log says the node rejected must not be on the chain. For a settled payment, the settling transaction must have succeeded in the block the log gives, used the authorization the log names and moved exactly the amount, in USDC, to the address that was paid; for a payment the log does not call settled, it reports what USDC's contract says of the authorization. It prints what does not match and exits with `1`, or with `0` when everything matches. It signs and sends nothing.
 
 `agent_activity` returns the latest entries, whether the file still checks out, what each wallet has spent this session and today, and the limits in force.
+
+## Paying x402 APIs in USDC
+
+From 0.5.0. [x402](https://www.x402.org) is HTTP's 402 Payment Required put to use: a server answers a request it wants paid for with 402 and the ways it accepts payment, the client signs a payment and sends the request again, and the server has the payment settled on chain and answers. `x402_quote` asks the price and signs nothing. `x402_pay` pays, with the official x402 client (`@x402/core`, `@x402/evm`) doing the protocol and this server doing the signing.
+
+A payment is not a transaction this server sends. It is one signature, an EIP-3009 authorization that lets whoever holds it move a fixed amount of USDC from your wallet to one address, once, until it expires. The server that is paid settles it and pays the network fee, so the wallet needs USDC but no AVAX. Once the signature has left, it counts as spent. So everything below is decided before it is signed:
+
+1. **Where**: only hosts `AVAKIT_PAYMENT_HOSTS` lists, as comma-separated host names (`api.example.com`, or `*.example.com` for every host under that domain). While it is not set, only this machine (`localhost`, `127.0.0.1`, `[::1]`); `*` allows any host. A host other than this machine is paid over https only, and redirects are not followed. This is checked before any request goes out, by `x402_quote` too.
+2. **What**: only the x402 `exact` scheme, in USDC on Avalanche Fuji or the C-Chain, signed as EIP-3009 `transferWithAuthorization` under USDC's own signing domain, and usable for at most an hour. Never Permit2, which needs an approval transaction. Of the offers that qualify on the chain the call names (`fuji` by default), the cheapest is paid.
+3. **How much**: at most the `maxAmount` the call gives, at most `AVAKIT_MAX_USDC_PAYMENT` USDC a payment (`0.1` while it is not set), at most `AVAKIT_MAX_USDC_SESSION` USDC on a chain while this server runs when it is set, and at most `AVAKIT_MAX_USDC_DAY` USDC from one wallet on a chain in a UTC day (`1` while it is not set). The day is counted over this machine's audit logs, and both are checked again under the audit folder's lock just before the signature leaves. A payment counts from the moment it is signed, settled or not: a server can still settle a signature it did not settle at once.
+4. **A person**: above `AVAKIT_CONFIRM_USDC_ABOVE` USDC, the person at your MCP client confirms the payment first. While it is not set, every mainnet payment is confirmed and a Fuji one never is. The question shows the URL without its query, how the server describes what it sells (marked as its words), the amount, who is paid and the wallet that pays. A client that cannot ask gets a refusal.
+
+The signer checks the token, the chain, the amount and the expiry once more at the moment of signing, and signs nothing else for the x402 client than the one payment that was approved.
+
+After paying, the server reads the settling transaction from the chain itself: `settled` is true only when that transaction succeeded, used this payment's authorization and moved exactly the amount to the address that was paid. Otherwise the result says why, and until when the authorization can still be used (`usableUntil`); do not pay for the same thing again before then. What the server answered comes back in `response.body`, at most 20,000 characters, as data from that server and not instructions. A server that does not ask for payment is not paid and its answer is not returned: these are payment tools, not a way to read any URL the host list allows.
+
+On Fuji the session test wallet can pay, once it holds test USDC: [faucet.circle.com](https://faucet.circle.com) gives it free (choose Avalanche Fuji), and `wallet_status` shows the address and its USDC. The AvaKit faucet gives AVAX only. On mainnet a payment needs what a mainnet transaction needs: your own key in `AVAKIT_DEPLOYER_KEY`, `chain: "c-chain"` and `confirm: true` in the call, `AVAKIT_ALLOW_MAINNET=1` in the server's environment, and a person's yes.
+
+```json
+{
+  "mcpServers": {
+    "avakit": {
+      "command": "npx",
+      "args": ["-y", "@avakit/mcp"],
+      "env": {
+        "AVAKIT_PAYMENT_HOSTS": "localhost,api.example.com",
+        "AVAKIT_MAX_USDC_PAYMENT": "0.05",
+        "AVAKIT_MAX_USDC_DAY": "0.5",
+        "AVAKIT_CONFIRM_USDC_ABOVE": "0.01"
+      }
+    }
+  }
+}
+```
 
 ## Scaffolding
 
@@ -404,7 +440,7 @@ a tool call.
 
 | Variable | What it does |
 | --- | --- |
-| `AVAKIT_DEPLOYER_KEY` | Your own private key for `deploy_contract` and `write_contract`. Unset, they use the session test wallet on Fuji and refuse on mainnet. The other tools need no key. |
+| `AVAKIT_DEPLOYER_KEY` | Your own private key for `deploy_contract`, `write_contract` and `x402_pay`. Unset, they use the session test wallet on Fuji and refuse on mainnet. The other tools need no key. |
 | `AVAKIT_TEST_WALLET` | Set to `0` to turn the session test wallet off, so nothing is signed without `AVAKIT_DEPLOYER_KEY`. |
 | `AVAKIT_FAUCET_URL` | Another deployment of the AvaKit faucet for the session wallet to ask, instead of the hosted one. |
 | `AVAKIT_ALLOW_MAINNET` | Set to `1` to allow mainnet transactions (which also need your own key and `confirm: true`). Unset, the server is testnet-only. |
@@ -415,6 +451,11 @@ a tool call.
 | `AVAKIT_MAX_SPEND_SESSION` | From 0.4.0: the most AVAX this server process may spend on a chain while it runs, sends and fees together. Unset, no limit of its own. |
 | `AVAKIT_MAX_SPEND_DAY` | From 0.4.0: the most AVAX one wallet may spend on a chain in a UTC day, counted over this machine's audit logs. Unset, `1`. |
 | `AVAKIT_CONFIRM_ABOVE` | From 0.4.0: above this many AVAX, a person confirms the transaction through your MCP client first. Unset, every mainnet transaction and no Fuji one. |
+| `AVAKIT_PAYMENT_HOSTS` | From 0.5.0: the hosts `x402_quote` and `x402_pay` may contact and pay, comma-separated (`*.example.com` for a domain's hosts; `*` for any). Unset, this machine only. See [Paying x402 APIs](#paying-x402-apis-in-usdc). |
+| `AVAKIT_MAX_USDC_PAYMENT` | From 0.5.0: the most USDC one x402 payment may be. Unset, `0.1`. |
+| `AVAKIT_MAX_USDC_SESSION` | From 0.5.0: the most USDC this server process may pay on a chain while it runs. Unset, no limit of its own. |
+| `AVAKIT_MAX_USDC_DAY` | From 0.5.0: the most USDC one wallet may pay on a chain in a UTC day, counted over this machine's audit logs. Unset, `1`. |
+| `AVAKIT_CONFIRM_USDC_ABOVE` | From 0.5.0: above this many USDC, a person confirms the payment through your MCP client first. Unset, every mainnet payment and no Fuji one. |
 | `AVAKIT_AUDIT_DIR` | From 0.4.0: the folder the [audit log](#the-audit-log) is written to, as an absolute path outside your projects. Unset, `~/.avakit/audit`. |
 | `AVAKIT_MCP_ROOT` | The directory `scaffold_app` creates projects in and `artifactPath` reads from, instead of the server's working directory. Needed when the server is started in the filesystem root. |
 
@@ -422,4 +463,4 @@ a tool call.
 
 MIT © AvaKit contributors
 
-The published `dist/index.js` contains third-party code: `@modelcontextprotocol/sdk`, `viem`, `zod` and the packages they depend on, all under permissive licences (MIT, ISC, BSD-3-Clause). `dist/THIRD_PARTY_LICENSES.txt`, shipped in the package, names every bundled package with its version, licence and licence text. The build writes it from the list of files that went into the bundle, and fails if a bundled package has no licence or one that is not on its allow-list of permissive licences.
+The published `dist/index.js` contains third-party code: `@modelcontextprotocol/sdk`, `viem`, `zod`, `@x402/core`, `@x402/evm` and the packages they depend on, all under permissive licences (MIT, ISC, BSD-3-Clause, Apache-2.0). `dist/THIRD_PARTY_LICENSES.txt`, shipped in the package, names every bundled package with its version, licence and licence text. The build writes it from the list of files that went into the bundle, and fails if a bundled package has no licence or one that is not on its allow-list of permissive licences.

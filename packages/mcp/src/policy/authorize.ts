@@ -244,7 +244,7 @@ function assertWithinDay(proposal: Proposal, cost: bigint, sofar: bigint): void 
  * breaks, other control characters and the characters that reverse the
  * direction of text are written out as \u escapes.
  */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text.replace(
     // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this escapes
     /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g,
@@ -412,11 +412,16 @@ export async function authorize(proposal: Proposal, call: Call = {}): Promise<vo
 
 /**
  * Run `write` holding the audit folder's lock: a file every AvaKit server on
- * this machine creates, and only one can, before it writes a "signed" entry.
+ * this machine creates, and only one can, before it writes a "signed" or an
+ * "authorized" entry.
  * A lock older than LOCK_STALE_MS was left by a process that stopped, and is
  * taken over. One held longer than LOCK_WAIT_MS by a live process refuses.
  */
-async function underLock<T>(dir: string, write: () => T): Promise<T> {
+export async function underLock<T>(
+  dir: string,
+  write: () => T,
+  what: "transaction" | "payment" = "transaction",
+): Promise<T> {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = path.join(dir, ".lock");
   const started = clock.now();
@@ -440,8 +445,8 @@ async function underLock<T>(dir: string, write: () => T): Promise<T> {
     if (clock.now() - started >= LOCK_WAIT_MS) {
       throw new ToolError(
         `Another AvaKit server on this machine has held the audit log's lock (${lock}) for more ` +
-          `than ${LOCK_WAIT_MS / 1000} seconds, so this transaction was not sent. If no other ` +
-          "server is running, delete that file. Nothing was sent.",
+          `than ${LOCK_WAIT_MS / 1000} seconds, so this ${what} was not ${what === "payment" ? "made" : "sent"}. ` +
+          `If no other server is running, delete that file. Nothing was ${what === "payment" ? "paid" : "sent"}.`,
       );
     }
     await clock.sleep(LOCK_POLL_MS);

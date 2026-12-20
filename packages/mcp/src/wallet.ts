@@ -16,7 +16,9 @@
  *
  * Neither signer hands out its account. What callers get is `signTransaction`,
  * which checks the transaction against those rules at the moment of signing, so
- * a path that forgets a rule further up still cannot get a signature past it.
+ * a path that forgets a rule further up still cannot get a signature past it,
+ * and `signPayment`, which signs one thing only: an EIP-3009 authorization to
+ * move USDC, the signature an x402 payment is, checked the same way.
  * Both also hold every transaction to the server's write limits (limits.ts):
  * the contracts a call may go to, and the AVAX one transaction may send; and
  * to the limits of policy/ that need no memory of earlier transactions: the
@@ -24,13 +26,16 @@
  */
 
 import { type AvaChain, isMainnet } from "@avakit/core";
-import type { Address, Hex } from "viem";
+import { type Address, getAddress, type Hex, isHex } from "viem";
 import { generatePrivateKey, type PrivateKeyAccount, privateKeyToAccount } from "viem/accounts";
 import { ToolError } from "./errors.js";
 import { mainnetOpenedByOperator } from "./guards.js";
 import { assertCallAllowed, assertValueAllowed } from "./limits.js";
 import { log } from "./log.js";
 import { assertFeeAllowed, assertMethodAllowed } from "./policy/authorize.js";
+import { MAX_USDC_PAYMENT_ENV, maxUsdcPayment } from "./policy/settings.js";
+import { clock } from "./time.js";
+import { MAX_AUTHORIZATION_SECONDS, usdc, usdcOn } from "./x402/usdc.js";
 
 /** Avalanche Fuji, the one chain the session test wallet signs for. */
 export const FUJI_CHAIN_ID = 43113;
@@ -63,11 +68,107 @@ export interface UnsignedTransaction {
   value: bigint;
 }
 
+/**
+ * One EIP-3009 `transferWithAuthorization`: everything an x402 payment's
+ * signature commits to. Whoever holds the signature can have the token
+ * contract move `value` from `from` to `to`, once, between `validAfter` and
+ * `validBefore` (Unix seconds).
+ */
+export interface PaymentAuthorization {
+  chainId: number;
+  /** The token contract: USDC on `chainId`, or the signature is refused. */
+  token: Address;
+  from: Address;
+  to: Address;
+  value: bigint;
+  validAfter: bigint;
+  validBefore: bigint;
+  /** 32 random bytes: the contract marks it used, so the signature works once. */
+  nonce: Hex;
+}
+
 export interface Signer {
   readonly address: Address;
   readonly source: SignerSource;
   /** Sign `transaction`, or refuse it. Returns the serialized signed transaction. */
   signTransaction(transaction: UnsignedTransaction): Promise<Hex>;
+  /** Sign `authorization` as EIP-712 typed data, or refuse it. Returns the signature. */
+  signPayment(authorization: PaymentAuthorization): Promise<Hex>;
+}
+
+const TRANSFER_WITH_AUTHORIZATION = {
+  TransferWithAuthorization: [
+    { name: "from", type: "address" },
+    { name: "to", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "validAfter", type: "uint256" },
+    { name: "validBefore", type: "uint256" },
+    { name: "nonce", type: "bytes32" },
+  ],
+} as const;
+
+/** A clock a minute apart from the server's is not a reason to refuse a payment. */
+const CLOCK_SLACK_SECONDS = 60n;
+
+/**
+ * The payment rules, asked again at the moment of signing: the token is USDC
+ * on the chain, the signer pays, and the amount and the time the signature
+ * stays usable are within bounds. The tool checks all of this, and more,
+ * before anything is signed; this is the check that holds when a path forgot.
+ */
+function assertPaymentWithinLimits(account: Address, authorization: PaymentAuthorization): void {
+  const token = usdcOn(authorization.chainId);
+  const refuse = (why: string): never => {
+    throw new ToolError(`Refusing to sign this payment: ${why}. Nothing was signed.`);
+  };
+  if (!token) refuse(`chain ${authorization.chainId} is not one this server pays on`);
+  if (getAddress(authorization.token) !== token?.address) {
+    refuse(`the token ${authorization.token} is not USDC on chain ${authorization.chainId}`);
+  }
+  if (getAddress(authorization.from) !== account) {
+    refuse(`it would pay from ${authorization.from}, which is not this wallet (${account})`);
+  }
+  if (authorization.value <= 0n) refuse("its amount is not above zero");
+  const limit = maxUsdcPayment();
+  if (authorization.value > limit) {
+    refuse(
+      `${usdc(authorization.value)} is more than the ${usdc(limit)} one payment may be ` +
+        `(${MAX_USDC_PAYMENT_ENV})`,
+    );
+  }
+  const now = BigInt(Math.floor(clock.now() / 1000));
+  if (authorization.validAfter > now + CLOCK_SLACK_SECONDS) refuse("it is not valid yet");
+  if (authorization.validBefore <= now) refuse("it has already expired");
+  if (authorization.validBefore > now + BigInt(MAX_AUTHORIZATION_SECONDS) + CLOCK_SLACK_SECONDS) {
+    refuse(`it would stay usable for more than ${MAX_AUTHORIZATION_SECONDS} seconds`);
+  }
+  if (!isHex(authorization.nonce) || authorization.nonce.length !== 66) {
+    refuse("its nonce is not 32 bytes");
+  }
+}
+
+/** The EIP-712 typed data of an authorization, under USDC's own domain from usdc.ts. */
+function typedPayment(authorization: PaymentAuthorization) {
+  const token = usdcOn(authorization.chainId);
+  if (!token) throw new ToolError("Unreachable: the payment was checked before it was signed.");
+  return {
+    domain: {
+      name: token.name,
+      version: token.version,
+      chainId: authorization.chainId,
+      verifyingContract: token.address,
+    },
+    types: TRANSFER_WITH_AUTHORIZATION,
+    primaryType: "TransferWithAuthorization" as const,
+    message: {
+      from: getAddress(authorization.from),
+      to: getAddress(authorization.to),
+      value: authorization.value,
+      validAfter: authorization.validAfter,
+      validBefore: authorization.validBefore,
+      nonce: authorization.nonce,
+    },
+  };
 }
 
 /**
@@ -125,6 +226,16 @@ function sessionSigner(chain: AvaChain): Signer {
       assertWithinLimits(chain, transaction);
       return account.signTransaction({ ...transaction, type: "eip1559" });
     },
+    async signPayment(authorization) {
+      if (authorization.chainId !== FUJI_CHAIN_ID) {
+        throw new ToolError(
+          `The session test wallet pays on Avalanche Fuji (chain ${FUJI_CHAIN_ID}) only, and this ` +
+            `payment is on chain ${authorization.chainId}. Nothing was signed.`,
+        );
+      }
+      assertPaymentWithinLimits(account.address, authorization);
+      return account.signTypedData(typedPayment(authorization));
+    },
   };
 }
 
@@ -167,6 +278,21 @@ function envSigner(configured: string, chain: AvaChain): Signer {
       }
       assertWithinLimits(chain, transaction);
       return account.signTransaction({ ...transaction, type: "eip1559" });
+    },
+    async signPayment(authorization) {
+      if (authorization.chainId !== chain.id) {
+        throw new ToolError(
+          `This signer was set up for ${chain.name} (chain ${chain.id}) and will not sign a ` +
+            `payment on chain ${authorization.chainId}.`,
+        );
+      }
+      if (isMainnet(chain) && !mainnetOpenedByOperator()) {
+        throw new ToolError(
+          `Refusing to sign a payment on ${chain.name} (mainnet): AVAKIT_ALLOW_MAINNET=1 is not set in the server environment.`,
+        );
+      }
+      assertPaymentWithinLimits(account.address, authorization);
+      return account.signTypedData(typedPayment(authorization));
     },
   };
 }

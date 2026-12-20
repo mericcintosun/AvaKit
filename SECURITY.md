@@ -154,9 +154,25 @@ anything is signed, to the functions `AVAKIT_METHOD_ALLOWLIST` lists, the fee
 a session and a wallet spend in a day. Above `AVAKIT_CONFIRM_ABOVE`, and for every mainnet
 transaction while it is not set, a person confirms through the MCP client; a client that
 cannot ask gets a refusal. Every decision is written to a hash-chained audit log before
-anything goes out. The limits count AVAX only, and the day's limit lasts across restarts
+anything goes out. These limits count AVAX, and the day's limit lasts across restarts
 only while the agent cannot write the audit folder
 ([spending limits](packages/mcp/README.md#spending-limits-a-persons-confirmation-and-the-audit-log)).
+
+From `@avakit/mcp` 0.5.0 an agent can pay x402 APIs with `x402_pay`. A payment is one
+signature, an EIP-3009 authorization that moves a fixed amount of USDC to one address,
+once, until it expires; the paid server sends the transaction. So it is decided before it
+is signed: only the hosts `AVAKIT_PAYMENT_HOSTS` lists (this machine while it is not set),
+over https unless the host is this machine, with no redirects followed; only USDC on Fuji
+or the C-Chain with the `exact` scheme, never Permit2, usable for at most an hour; at most
+`AVAKIT_MAX_USDC_PAYMENT`, `AVAKIT_MAX_USDC_SESSION` and `AVAKIT_MAX_USDC_DAY`, counted
+from the moment a payment is signed, settled or not; and a person's confirmation above
+`AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment while it is not set. The signer
+checks the token, chain, amount and expiry again when it signs, and signs nothing else for
+the x402 client. A payment is reported as settled only when the settling transaction on
+chain moved exactly the amount to the address that was paid. A mainnet payment needs the
+same three gates as a mainnet transaction. What a paid server answers is returned to the
+agent as data, and a server that asks for no payment gets nothing returned
+([paying x402 APIs](packages/mcp/README.md#paying-x402-apis-in-usdc)).
 
 ## The shared Fuji faucet
 

@@ -18,8 +18,11 @@
  *
  * What goes in: what was decided and why, the chain, the signing address, the
  * contract and function, the AVAX the transaction sends and the most it may pay
- * in fees, and the transaction's hash and outcome. Never a key, never an
- * argument's value beyond the function's signature.
+ * in fees, and the transaction's hash and outcome. For an x402 payment: the
+ * address of what was paid for without its query, who was paid, the token and
+ * the amount, the authorization's nonce and expiry, and the transaction that
+ * settled it. Never a key, never an argument's value beyond the function's
+ * signature, never what a paid server answered.
  *
  * A transaction is not sent unless its entry was written first (send.ts): a
  * log that cannot be written refuses the transaction rather than leave a gap.
@@ -54,7 +57,15 @@ const MAX_REASON = 400;
  *   • mined: in a block, with `status` and the fee it paid;
  *   • rejected: the node refused it, so it was not sent;
  *   • unconfirmed: sent, or possibly sent, with no receipt yet;
- *   • cancelled: the client stopped waiting for the tool call before it was signed.
+ *   • cancelled: the client stopped waiting for the tool call before it was signed;
+ *
+ * and for an x402 payment, which is a signed authorization rather than a
+ * transaction (the server that is paid sends the transaction):
+ *
+ *   • authorized: the authorization is signed and about to be sent to the server;
+ *   • settled: the transaction that moved the money is on chain, and was checked;
+ *   • unsettled: no such transaction could be found or checked (`reason` says
+ *     why). The authorization can still be used until `validBefore`.
  */
 export type AuditEvent =
   | "refused"
@@ -64,7 +75,10 @@ export type AuditEvent =
   | "mined"
   | "rejected"
   | "unconfirmed"
-  | "cancelled";
+  | "cancelled"
+  | "authorized"
+  | "settled"
+  | "unsettled";
 
 export interface AuditFields {
   event: AuditEvent;
@@ -95,6 +109,21 @@ export interface AuditFields {
   rule?: string;
   /** What the caller was told, in one line. */
   reason?: string;
+  // ── An x402 payment ────────────────────────────────────────────────────────
+  /** The resource paid for: scheme, host and path, never the query. */
+  url?: string;
+  /** Who is paid. */
+  payTo?: string;
+  /** The token contract, USDC on the chain. */
+  asset?: string;
+  /** In the token's smallest unit (USDC has 6 decimals). */
+  amount?: string;
+  /** The authorization's nonce: what the token contract marks as used once it is settled. */
+  authNonce?: string;
+  /** Unix seconds: the authorization cannot be used from then on. */
+  validBefore?: string;
+  /** The transaction that settled the payment, as the server named it. */
+  settlement?: string;
 }
 
 export interface AuditEntry extends AuditFields {
@@ -246,8 +275,8 @@ export interface OtherFile {
   name: string;
   /**
    * The file's entries when it checks out. When it does not, only the lines
-   * that say a transaction was signed: an edited file is not trusted to say
-   * that one was rejected or cost less.
+   * that say a transaction or a payment was signed: an edited file is not
+   * trusted to say that one was rejected or cost less.
    */
   entries: AuditEntry[];
 }
@@ -283,7 +312,12 @@ export function otherFiles(dir: string, except: string): OtherFile[] {
     for (const line of text.split("\n")) {
       try {
         const entry = JSON.parse(line) as AuditEntry;
-        if (entry?.event === "signed" && typeof entry.time === "string") signed.push(entry);
+        if (
+          (entry?.event === "signed" || entry?.event === "authorized") &&
+          typeof entry.time === "string"
+        ) {
+          signed.push(entry);
+        }
       } catch {
         // Not an entry.
       }
@@ -341,6 +375,39 @@ export function spent(
     const fee = mined ? wei(mined.fee, mined, where) : wei(entry.maxFee, entry, where);
     const sent = mined?.status === "reverted" ? 0n : wei(entry.value, entry, where);
     total += sent + fee;
+  }
+  return total;
+}
+
+/**
+ * What a set of entries, from one file, paid in one token on one chain from one
+ * address, in the token's smallest unit: every payment authorization it signed,
+ * whether or not a settlement was seen. A signed authorization can be settled
+ * by anyone holding it until it expires, and a server that answered badly can
+ * still settle it, so it counts from the moment it is signed.
+ */
+export function paid(
+  entries: readonly AuditEntry[],
+  chainId: number,
+  signer: string,
+  asset: string,
+  since?: string,
+  where = "of this server",
+): bigint {
+  const who = signer.toLowerCase();
+  const token = asset.toLowerCase();
+  let total = 0n;
+  for (const entry of entries) {
+    if (
+      entry.event !== "authorized" ||
+      entry.chainId !== chainId ||
+      entry.signer?.toLowerCase() !== who ||
+      entry.asset?.toLowerCase() !== token ||
+      (since !== undefined && entry.time < since)
+    ) {
+      continue;
+    }
+    total += wei(entry.amount, entry, where);
   }
   return total;
 }

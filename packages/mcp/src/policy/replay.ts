@@ -10,7 +10,12 @@
  *     the contract it names (none for a deployment), with its nonce, its value
  *     and, for a call, the function selector its data starts with;
  *   • a mined one has the status, block and fee the log gives it;
- *   • one the node rejected is not on the chain.
+ *   • one the node rejected is not on the chain;
+ *   • a settled x402 payment's transaction succeeded in the block the log
+ *     gives, used the authorization the log names (its nonce, from the signer)
+ *     and moved exactly the amount, in USDC, to the address that was paid;
+ *   • for a payment the log does not call settled, what USDC's contract says
+ *     of its authorization (used or not, and until when it can be) is reported.
  *
  * Refusals, a person's answers and transactions still unconfirmed name nothing
  * on a chain to compare with; they are counted. Only Fuji and the C-Chain are
@@ -28,6 +33,12 @@ import {
   TransactionReceiptNotFoundError,
 } from "viem";
 import { reasonOf } from "../errors.js";
+import {
+  AUTHORIZATION_STATE_ABI,
+  checkReceipt,
+  type SettlementReceipt,
+} from "../x402/settlement.js";
+import { usdcOn } from "../x402/usdc.js";
 import { type AuditEntry, verifyAudit } from "./audit.js";
 
 /** What a chain is asked: a transaction and its receipt by hash, or null when it has none. */
@@ -39,12 +50,15 @@ export interface ChainReader {
     value: bigint;
     input: Hex;
   } | null>;
-  receipt(hash: Hex): Promise<{
-    status: "success" | "reverted";
-    blockNumber: bigint;
-    gasUsed: bigint;
-    effectiveGasPrice: bigint;
-  } | null>;
+  receipt(hash: Hex): Promise<
+    | (SettlementReceipt & {
+        gasUsed: bigint;
+        effectiveGasPrice: bigint;
+      })
+    | null
+  >;
+  /** Whether USDC's contract `token` says `payer`'s authorization with `nonce` was used. */
+  authorizationUsed(token: Address, payer: Address, nonce: Hex): Promise<boolean>;
 }
 
 /** The chains a log can name, by id. */
@@ -80,6 +94,32 @@ export function chainReader(chain: AvaChain): ChainReader {
         throw error;
       }
     },
+    async authorizationUsed(token, payer, nonce) {
+      return (await client.readContract({
+        address: token,
+        abi: AUTHORIZATION_STATE_ABI,
+        functionName: "authorizationState",
+        args: [payer, nonce],
+      })) as boolean;
+    },
+  };
+}
+
+/** The payment fields an entry must carry to be checked, or the first one it lacks. */
+function paymentOf(
+  entry: AuditEntry,
+): { payer: Address; payTo: Address; amount: bigint; nonce: Hex } | string {
+  if (!entry.signer || !isAddress(entry.signer)) return "it names no signer";
+  if (!entry.payTo || !isAddress(entry.payTo)) return "it names no address that was paid";
+  if (!entry.amount || !/^\d{1,78}$/.test(entry.amount)) return "it names no amount";
+  if (!entry.authNonce || !/^0x[0-9a-fA-F]{64}$/.test(entry.authNonce)) {
+    return "it names no authorization nonce";
+  }
+  return {
+    payer: getAddress(entry.signer),
+    payTo: getAddress(entry.payTo),
+    amount: BigInt(entry.amount),
+    nonce: entry.authNonce as Hex,
   };
 }
 
@@ -136,9 +176,91 @@ export async function replayAudit(
     entries.filter((entry) => entry.event === "rejected").map((entry) => entry.txHash),
   );
   const readers = new Map<number, ChainReader>();
+  const readerFor = (chain: AvaChain): ChainReader => {
+    let read = readers.get(chain.id);
+    if (!read) {
+      read = reader(chain);
+      readers.set(chain.id, read);
+    }
+    return read;
+  };
+  const settledNonces = new Set(
+    entries
+      .filter((entry) => entry.event === "settled" && entry.authNonce)
+      .map((entry) => (entry.authNonce as string).toLowerCase()),
+  );
   let compared = 0;
   let other = 0;
   for (const entry of entries) {
+    if (entry.event === "authorized" || entry.event === "settled") {
+      const at = `Line ${entry.seq} (${entry.event} payment${entry.authNonce ? ` ${entry.authNonce}` : ""})`;
+      const chain = CHAINS.get(entry.chainId);
+      const token = chain ? usdcOn(chain.id) : undefined;
+      if (!chain || !token) {
+        ok = false;
+        report.push(
+          `${at}: chain ${entry.chainId} is not one this server pays on, so it cannot be checked.`,
+        );
+        continue;
+      }
+      if (!same(entry.asset, token.address)) {
+        ok = false;
+        report.push(
+          `${at}: it names the token ${entry.asset ?? "nothing"}, which is not USDC on ${chain.name}.`,
+        );
+        continue;
+      }
+      const payment = paymentOf(entry);
+      if (typeof payment === "string") {
+        ok = false;
+        report.push(`${at}: ${payment}, so it cannot be checked.`);
+        continue;
+      }
+      // An authorization whose settlement the log names is compared at that entry.
+      if (entry.event === "authorized" && settledNonces.has(payment.nonce.toLowerCase())) continue;
+      compared += 1;
+      const read = readerFor(chain);
+      try {
+        if (entry.event === "settled") {
+          const settlement = entry.settlement as Hex | undefined;
+          if (!settlement) {
+            ok = false;
+            report.push(`${at}: it names no settling transaction.`);
+            continue;
+          }
+          const found = await read.receipt(settlement);
+          if (!found) {
+            ok = false;
+            report.push(`${at}: ${chain.name} has no receipt for its settlement ${settlement}.`);
+            continue;
+          }
+          const checked = checkReceipt(found, { token, ...payment });
+          if (!checked.settled) {
+            ok = false;
+            report.push(`${at}: on ${chain.name}, ${checked.why} (${settlement}).`);
+          } else if (entry.block !== undefined && entry.block !== found.blockNumber.toString()) {
+            ok = false;
+            report.push(
+              `${at}: on ${chain.name} it settled in block ${found.blockNumber}, not ${entry.block}.`,
+            );
+          }
+        } else {
+          const used = await read.authorizationUsed(token.address, payment.payer, payment.nonce);
+          const until = entry.validBefore
+            ? new Date(Number(entry.validBefore) * 1000).toISOString()
+            : undefined;
+          report.push(
+            used
+              ? `${at}: the log names no settlement, and USDC's contract on ${chain.name} says the authorization was used: the payment was made.`
+              : `${at}: USDC's contract on ${chain.name} says the authorization has not been used${until ? `; it can be until ${until}` : ""}.`,
+          );
+        }
+      } catch (error) {
+        ok = false;
+        report.push(`${at}: ${chain.name} could not be asked (${reasonOf(error)}).`);
+      }
+      continue;
+    }
     const hash = entry.txHash as Hex | undefined;
     if (!hash || !["signed", "mined"].includes(entry.event)) {
       other += 1;
@@ -153,11 +275,7 @@ export async function replayAudit(
       );
       continue;
     }
-    let read = readers.get(chain.id);
-    if (!read) {
-      read = reader(chain);
-      readers.set(chain.id, read);
-    }
+    const read = readerFor(chain);
     compared += 1;
     try {
       if (entry.event === "signed") {
@@ -204,7 +322,7 @@ export async function replayAudit(
     }
   }
   report.push(
-    `${compared} ${compared === 1 ? "entry" : "entries"} compared with the chain, ${other} with nothing on a chain to compare (refusals, a person's answers, rejections and unconfirmed ones).`,
+    `${compared} ${compared === 1 ? "entry" : "entries"} compared with the chain, ${other} with nothing on a chain to compare (refusals, a person's answers, rejections, unconfirmed transactions and unsettled payments).`,
   );
   report.push(ok ? "Everything matches." : "Not everything matches: see above.");
   return { ok, report };

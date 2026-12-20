@@ -311,6 +311,8 @@ assert.deepEqual(tools, [
   "scaffold_app",
   "wallet_status",
   "write_contract",
+  "x402_pay",
+  "x402_quote",
 ]);
 
 const listed = await mcp.callTool("list_templates");

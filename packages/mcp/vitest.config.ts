@@ -7,8 +7,8 @@ export default defineConfig({
     // `pnpm test` runs `vitest run --coverage`, so the thresholds below are part
     // of every test run, in CI and in the release job. They are a ratchet: each
     // sits about a point under what this suite measured when it was set
-    // (2026-12-19: statements 92.94%, branches 89.47%, functions 94.57%,
-    // lines 93.78%), so a change that drops tests, or adds code without them,
+    // (2026-12-20: statements 94.01%, branches 89.33%, functions 95.41%,
+    // lines 95.07%), so a change that drops tests, or adds code without them,
     // fails. When the numbers go up, raise the thresholds with them. Do not
     // lower them to land a change; add the tests instead. (About half of what is
     // not covered is src/index.ts and src/banner.ts, which only run inside the
@@ -27,10 +27,10 @@ export default defineConfig({
       exclude: ["src/**/*.test.ts", "src/testing/**"],
       reporter: ["text-summary"],
       thresholds: {
-        statements: 91,
+        statements: 93,
         branches: 88,
-        functions: 93,
-        lines: 92,
+        functions: 94,
+        lines: 94,
         // The files that decide what a tool call may do with the wallet this
         // server signs with have numbers of their own, on top of the package's,
         // so a drop there cannot hide behind the rest of the suite. Same rule:
@@ -48,6 +48,9 @@ export default defineConfig({
         // functions a contract may be called with, a person's confirmation)
         // starts high as well: put it under src/policy/ and these apply to it.
         "src/policy/**": { statements: 95, branches: 90, functions: 95, lines: 95 },
+        // src/x402/ pays: it decides which offer of a server is signed for, and
+        // whether a payment settled (94.79 / 86.63 / 97.36 / 96.82, 2026-12-20).
+        "src/x402/**": { statements: 93, branches: 85, functions: 96, lines: 95 },
       },
     },
   },

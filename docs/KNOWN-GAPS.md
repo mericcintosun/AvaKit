@@ -124,19 +124,20 @@ deployed commit.
    - Evidence: `packages/create-avalanche-app/templates/eerc-token/app/providers.tsx:133`;
      `packages/core/src/chains.ts` (`rpcUrls`).
    - Closes when: `eerc-token` builds its wagmi transport with `getRpcTransport`.
-7. **The MCP spending limits count AVAX only.** *Low.* From `@avakit/mcp` 0.4.0 every
-   transaction is held to caps per call, session and day, a list of allowed functions, a fee
-   cap and a person's confirmation above a threshold, and every decision is in a
-   hash-chained audit log. Those caps count AVAX: a token transfer or approval sends none,
-   so it is bounded only by the list of functions and, with `AVAKIT_CONFIRM_ABOVE=0`, by a
-   person. There are no token (USDC) caps and no list of payment hosts yet. The day's
-   limit is counted from audit files, so it lasts across restarts only while the agent
-   cannot write that folder. A contract the server deployed can still pass on the calls
-   and the AVAX it receives.
+7. **The MCP spending limits do not count tokens a contract call moves.** *Low.* From
+   `@avakit/mcp` 0.4.0 every transaction is held to caps per call, session and day, a list
+   of allowed functions, a fee cap and a person's confirmation above a threshold, and every
+   decision is in a hash-chained audit log. Those caps count AVAX: a token transfer or
+   approval sent with `write_contract` sends none, so it is bounded only by the list of
+   functions and, with `AVAKIT_CONFIRM_ABOVE=0`, by a person. x402 payments, from 0.5.0,
+   have USDC caps and a list of hosts of their own, but they cover `x402_pay` only. The
+   day's limits are counted from audit files, so they last across restarts only while the
+   agent cannot write that folder. A contract the server deployed can still pass on the
+   calls and the AVAX it receives.
    - Evidence: `packages/mcp/src/policy/`; `packages/mcp/README.md`, "Spending limits, a
-     person's confirmation and the audit log".
-   - Closes when: token caps and an allowlist of payment hosts ship with the server's
-     payment tools.
+     person's confirmation and the audit log" and "Paying x402 APIs in USDC".
+   - Closes when: `write_contract` reads the token amounts a call moves (transfers and
+     approvals of known tokens at least) and holds them to the USDC caps.
 
 ## Validation
 

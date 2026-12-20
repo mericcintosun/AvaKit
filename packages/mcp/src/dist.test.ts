@@ -203,6 +203,8 @@ describe("the built server, started where only create-avalanche-app resolves", (
       "scaffold_app",
       "wallet_status",
       "write_contract",
+      "x402_pay",
+      "x402_quote",
     ]);
     // zod and the SDK's schema conversion both made it into the bundle.
     for (const tool of tools) expect(tool.inputSchema.type).toBe("object");

@@ -87,7 +87,7 @@ describe("avakit-mcp audit", () => {
     const { ok, report } = await replay(text);
     expect(report).toEqual([
       "The chain of hashes holds for all 7 entries.",
-      "5 entries compared with the chain, 2 with nothing on a chain to compare (refusals, a person's answers, rejections and unconfirmed ones).",
+      "5 entries compared with the chain, 2 with nothing on a chain to compare (refusals, a person's answers, rejections, unconfirmed transactions and unsettled payments).",
       "Everything matches.",
     ]);
     expect(ok).toBe(true);
@@ -166,7 +166,11 @@ describe("avakit-mcp audit", () => {
     const down = async () => {
       throw new Error("the RPC could not be reached");
     };
-    const { ok, report } = await replayAudit(text, () => ({ transaction: down, receipt: down }));
+    const { ok, report } = await replayAudit(text, () => ({
+      transaction: down,
+      receipt: down,
+      authorizationUsed: down,
+    }));
     expect(ok).toBe(false);
     expect(report[1]).toMatch(
       /^Line 1 \(signed 0x[0-9a-f]{64}\): Avalanche Fuji could not be asked \(/,
