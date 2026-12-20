@@ -224,50 +224,80 @@ export function confirmUsdcAbove(
   return isMainnet(chain) ? 0n : undefined;
 }
 
-/** The hosts that count as this machine: what the x402 tools may pay while the list is not set. */
+/** The hosts that count as this machine, which the x402 tools may reach over plain http. */
 export const LOCAL_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
+/** One entry of the host list: a host (or `*.` and a domain), and a port when the entry names one. */
+export interface HostEntry {
+  host: string;
+  port?: string;
+}
+
+/**
+ * Where the x402-api template serves (`npm run dev`, port 3000): what the x402
+ * tools may contact while AVAKIT_PAYMENT_HOSTS is not set. A port of its own,
+ * so that a default does not reach every service this machine runs.
+ */
+export const DEFAULT_PAYMENT_HOSTS: readonly HostEntry[] = LOCAL_HOSTS.map((host) => ({
+  host,
+  port: "3000",
+}));
 
 /**
  * The hosts AVAKIT_PAYMENT_HOSTS lets the x402 tools contact and pay: any, or
  * these. An entry is a host name as a URL has it (`api.example.com`,
  * `127.0.0.1`, `[::1]`), or `*.` and a domain for every host under it, never
- * the domain itself. No scheme, port or path.
+ * the domain itself, with `:` and a port to allow that port only. No scheme
+ * or path.
  */
-export type PaymentHosts = { any: true } | { any: false; hosts: readonly string[] };
+export type PaymentHosts = { any: true } | { any: false; hosts: readonly HostEntry[] };
 
-/** A host name, or `*.` and a domain: letters, digits, hyphens and dots, or an IP in brackets. */
-const HOST_ENTRY =
-  /^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
-const IPV6_ENTRY = /^\[[0-9a-f:.]+\]$/;
+/** A host name, or `*.` and a domain, then an optional port. */
+const NAME_ENTRY =
+  /^((?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*)(?::(\d{1,5}))?$/;
+/** An IPv6 address in brackets, then an optional port. */
+const IPV6_ENTRY = /^(\[[0-9a-f:.]+\])(?::(\d{1,5}))?$/;
 
-/** AVAKIT_PAYMENT_HOSTS, read: unset or empty is this machine only, `*` is any host. */
+/** An entry as the list writes it: `host` or `host:port`. */
+export function hostEntryText(entry: HostEntry): string {
+  return entry.port === undefined ? entry.host : `${entry.host}:${entry.port}`;
+}
+
+/** AVAKIT_PAYMENT_HOSTS, read: unset or empty is port 3000 of this machine, `*` is any host. */
 export function paymentHosts(env: NodeJS.ProcessEnv = process.env): PaymentHosts {
   const configured = env[PAYMENT_HOSTS_ENV]?.trim() ?? "";
-  if (configured === "") return { any: false, hosts: LOCAL_HOSTS };
-  const hosts: string[] = [];
+  if (configured === "") return { any: false, hosts: DEFAULT_PAYMENT_HOSTS };
+  const hosts: HostEntry[] = [];
   for (const [index, raw] of configured.split(",").entries()) {
     const entry = raw.trim().toLowerCase();
     if (entry === "") continue;
     if (entry === "*") return { any: true };
-    if (!HOST_ENTRY.test(entry) && !IPV6_ENTRY.test(entry)) {
+    const match = NAME_ENTRY.exec(entry) ?? IPV6_ENTRY.exec(entry);
+    const port = match?.[2];
+    if (!match?.[1] || (port !== undefined && (Number(port) < 1 || Number(port) > 65_535))) {
       throw new PolicyRefusal(
         `${PAYMENT_HOSTS_ENV} in the server environment is not a comma-separated list of host ` +
-          `names such as api.example.com or *.example.com, without a scheme, port or path (entry ` +
-          `${index + 1} is not one), so the x402 tools pay nothing until the person running the ` +
-          `server fixes it. ${NOTHING_PAID}`,
+          `names such as api.example.com, *.example.com or localhost:3000, without a scheme or ` +
+          `path (entry ${index + 1} is not one), so the x402 tools pay nothing until the person ` +
+          `running the server fixes it. ${NOTHING_PAID}`,
         "misconfigured",
       );
     }
-    hosts.push(entry);
+    hosts.push(
+      port === undefined ? { host: match[1] } : { host: match[1], port: String(Number(port)) },
+    );
   }
   return { any: false, hosts };
 }
 
-/** Whether `host` (a URL's `hostname`, lowercase) is one `allowed` lets through. */
-export function hostAllowed(allowed: PaymentHosts, host: string): boolean {
+/** Whether `allowed` lets the x402 tools reach `url`: its host, and its port when the entry names one. */
+export function hostAllowed(allowed: PaymentHosts, url: URL): boolean {
   if (allowed.any) return true;
-  const name = host.toLowerCase();
-  return allowed.hosts.some((entry) =>
-    entry.startsWith("*.") ? name.endsWith(entry.slice(1)) : name === entry,
+  const name = url.hostname.toLowerCase();
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  return allowed.hosts.some(
+    (entry) =>
+      (entry.host.startsWith("*.") ? name.endsWith(entry.host.slice(1)) : name === entry.host) &&
+      (entry.port === undefined || entry.port === port),
   );
 }

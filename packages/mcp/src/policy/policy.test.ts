@@ -511,7 +511,7 @@ describe("the audit log", () => {
       AVAKIT_MAX_USDC_SESSION: null,
       AVAKIT_MAX_USDC_DAY: "1",
       AVAKIT_CONFIRM_USDC_ABOVE: { fuji: "never asks", "c-chain": "0" },
-      AVAKIT_PAYMENT_HOSTS: ["localhost", "127.0.0.1", "[::1]"],
+      AVAKIT_PAYMENT_HOSTS: ["localhost:3000", "127.0.0.1:3000", "[::1]:3000"],
     });
 
     // A line changed afterwards breaks the chain.

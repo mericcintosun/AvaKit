@@ -9,9 +9,10 @@
  *
  * In this order (x402/pay.ts runs them):
  *
- *   1. where: the host is one AVAKIT_PAYMENT_HOSTS allows (this machine only
- *      while it is not set), reached over https unless it is this machine.
- *      Asked before any request goes out, by x402_quote too;
+ *   1. where: the host (and port, when the entry names one) is one
+ *      AVAKIT_PAYMENT_HOSTS allows (port 3000 of this machine while it is not
+ *      set), reached over https unless it is this machine. Asked before any
+ *      request goes out, by x402_quote too;
  *   2. what: an offer in USDC on the chain the call names, signed as EIP-3009,
  *      usable for at most an hour (pay.ts picks it);
  *   3. how much: the most the agent said it would pay, then
@@ -30,6 +31,7 @@
 import type { AvaChain } from "@avakit/core";
 import type { Address, Hex } from "viem";
 import { PolicyRefusal } from "../errors.js";
+import { clock } from "../time.js";
 import { type Usdc, usdc } from "../x402/usdc.js";
 import {
   type AuditEntry,
@@ -45,6 +47,7 @@ import {
   CONFIRM_USDC_ABOVE_ENV,
   confirmUsdcAbove,
   hostAllowed,
+  hostEntryText,
   LOCAL_HOSTS,
   MAX_USDC_DAY_ENV,
   MAX_USDC_PAYMENT_ENV,
@@ -110,13 +113,13 @@ export function assertPayableUrl(url: URL, env: NodeJS.ProcessEnv = process.env)
     );
   }
   const allowed = paymentHosts(env);
-  if (!hostAllowed(allowed, url.hostname)) {
-    const listed = allowed.any ? "any host" : allowed.hosts.join(", ");
+  if (!hostAllowed(allowed, url)) {
+    const listed = allowed.any ? "any host" : allowed.hosts.map(hostEntryText).join(", ");
     const source = env[PAYMENT_HOSTS_ENV]?.trim()
       ? `${PAYMENT_HOSTS_ENV} in the server environment allows`
-      : `while ${PAYMENT_HOSTS_ENV} is not set in the server environment, the x402 tools contact only this machine:`;
+      : `while ${PAYMENT_HOSTS_ENV} is not set in the server environment, the x402 tools contact only port 3000 of this machine, where the x402-api template serves:`;
     throw new PolicyRefusal(
-      `Refusing to contact ${url.hostname}: ${source} ${listed}. ${ONLY_THE_OPERATOR} ${NOTHING_PAID}`,
+      `Refusing to contact ${url.host}: ${source} ${listed}. ${ONLY_THE_OPERATOR} ${NOTHING_PAID}`,
       "payment_hosts",
     );
   }
@@ -330,7 +333,7 @@ export async function authorizePayment(proposal: PaymentProposal, call: Call = {
  */
 export async function recordAuthorized(
   proposal: PaymentProposal,
-  authorization: { nonce: Hex; validBefore: bigint },
+  authorization: { nonce: Hex; validBefore: bigint; block?: bigint },
 ): Promise<AuditEntry> {
   const log = auditLog();
   const fields = describedPayment(proposal);
@@ -352,8 +355,62 @@ export async function recordAuthorized(
         event: "authorized",
         authNonce: authorization.nonce,
         validBefore: authorization.validBefore.toString(),
+        // The latest block when it was signed: where a search for its
+        // settlement starts (replay.ts).
+        ...(authorization.block === undefined ? {} : { block: authorization.block.toString() }),
       });
     },
     "payment",
   );
+}
+
+/**
+ * The payments of this wallet for the same resource and payee that a server
+ * may still settle: signed on this machine (this process or another), not yet
+ * expired, and with no settlement in the log. Paying again while one of these
+ * is open could pay twice for one thing; pay.ts asks the chain about each
+ * before it refuses.
+ */
+export function openPayments(proposal: PaymentProposal): AuditEntry[] {
+  const log = auditLog();
+  const entries = [
+    ...log.entries(),
+    ...otherFiles(log.dir, log.file).flatMap((file) => file.entries),
+  ];
+  const settled = new Set(
+    entries
+      .filter((entry) => entry.event === "settled" && entry.authNonce)
+      .map((entry) => (entry.authNonce as string).toLowerCase()),
+  );
+  const now = BigInt(Math.floor(clock.now() / 1000));
+  const who = proposal.signer.address.toLowerCase();
+  const payTo = proposal.payTo.toLowerCase();
+  const url = shownUrl(proposal.url);
+  return entries.filter(
+    (entry) =>
+      entry.event === "authorized" &&
+      entry.chainId === proposal.chain.id &&
+      entry.signer?.toLowerCase() === who &&
+      entry.payTo?.toLowerCase() === payTo &&
+      entry.url === url &&
+      typeof entry.authNonce === "string" &&
+      !settled.has(entry.authNonce.toLowerCase()) &&
+      typeof entry.validBefore === "string" &&
+      /^\d{1,20}$/.test(entry.validBefore) &&
+      BigInt(entry.validBefore) > now,
+  );
+}
+
+/** Refuse, and record it, a payment while an earlier one for the same thing may still settle. */
+export function refuseOpenPayment(proposal: PaymentProposal, open: AuditEntry): never {
+  const until = new Date(Number(open.validBefore) * 1000).toISOString();
+  const refusal = new PolicyRefusal(
+    `Refusing to pay ${shownUrl(proposal.url)} again: a payment of ${usdc(BigInt(open.amount ?? "0"))} ` +
+      `to ${proposal.payTo} signed at ${open.time} has not been seen to settle, and the server can ` +
+      `still use it until ${until}. Paying again now could pay twice for one thing. Check ` +
+      `agent_activity, and pay again after ${until} if the resource was not served. ${NOTHING_PAID}`,
+    "open_payment",
+  );
+  recordRefusal(refusal, describedPayment(proposal));
+  throw refusal;
 }

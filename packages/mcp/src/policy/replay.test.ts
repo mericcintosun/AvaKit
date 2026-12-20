@@ -170,6 +170,7 @@ describe("avakit-mcp audit", () => {
       transaction: down,
       receipt: down,
       authorizationUsed: down,
+      findAuthorizationUse: down,
     }));
     expect(ok).toBe(false);
     expect(report[1]).toMatch(

@@ -138,6 +138,12 @@ deployed commit.
      person's confirmation and the audit log" and "Paying x402 APIs in USDC".
    - Closes when: `write_contract` reads the token amounts a call moves (transfers and
      approvals of known tokens at least) and holds them to the USDC caps.
+   - Also: the audit folder's lock (`.lock`, `packages/mcp/src/policy/authorize.ts`) is
+     taken over when it is older than 30 seconds, by removing it and creating a new one.
+     Two servers that find a stale lock at the same moment can both go on, so with a
+     crashed or suspended server holding the lock, the day's limit can be passed by one
+     transaction or payment. Closes when the takeover is atomic (a lock that carries its
+     holder's token, and a takeover that checks it).
 
 ## Validation
 

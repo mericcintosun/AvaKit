@@ -98,6 +98,14 @@ export interface RpcLog {
   [field: string]: unknown;
 }
 
+/** The filter of an eth_getLogs request, as far as this node reads it. */
+interface LogFilter {
+  address?: string;
+  fromBlock?: string;
+  toBlock?: string;
+  topics?: (string | string[] | null)[];
+}
+
 /** The address a fake facilitator settles payments from. */
 export const RELAYER = "0x00000000000000000000000000000000000fac17" as Address;
 
@@ -355,6 +363,7 @@ export class FakeNode {
   private readonly defaults: Record<string, Handler> = {
     eth_chainId: () => hex(this.chainId),
     eth_blockNumber: () => hex(this.block),
+    eth_getLogs: ([filter]) => this.logsMatching(filter as LogFilter),
     eth_gasPrice: () => hex(this.baseFee + this.priorityFee),
     eth_maxPriorityFeePerGas: () => hex(this.priorityFee),
     eth_getBlockByNumber: () => ({
@@ -452,6 +461,31 @@ export class FakeNode {
       };
     },
   };
+
+  /** The logs of mined transactions that `filter` selects, as eth_getLogs answers. */
+  private logsMatching(filter: LogFilter): RpcLog[] {
+    const from = filter.fromBlock ? BigInt(filter.fromBlock) : 0n;
+    const to = filter.toBlock && filter.toBlock !== "latest" ? BigInt(filter.toBlock) : this.block;
+    const found: RpcLog[] = [];
+    for (const entry of this.mined.values()) {
+      if (!entry.logs || entry.block < from || entry.block > to) continue;
+      if (this.revertedSettlements.has(entry.transaction.hash)) continue;
+      for (const log of entry.logs) {
+        if (filter.address && key(log.address) !== key(filter.address)) continue;
+        const wanted = filter.topics ?? [];
+        const matches = wanted.every(
+          (topic, index) =>
+            topic === null ||
+            topic === undefined ||
+            (Array.isArray(topic)
+              ? topic.some((one) => one.toLowerCase() === log.topics[index]?.toLowerCase())
+              : topic.toLowerCase() === log.topics[index]?.toLowerCase()),
+        );
+        if (matches) found.push(log);
+      }
+    }
+    return found;
+  }
 
   /** USDC's two read functions the x402 tools use, answered from this node's books. */
   private usdcCall(data: Hex): Hex {
@@ -802,7 +836,7 @@ export interface FakeNetwork {
   faucet: FakeFaucet;
   /** x402 sellers by origin; `seller()` adds one. */
   sellers: Map<string, FakeSeller>;
-  /** Start a fake x402 seller at `origin` (http://localhost:4021 unless given). */
+  /** Start a fake x402 seller at `origin` (http://localhost:3000, where the template serves, unless given). */
   seller(origin?: string): FakeSeller;
   /** URLs requested that are neither chain nor the faucet. A test expects none. */
   strays: string[];
@@ -817,7 +851,7 @@ export function fakeNetwork(): FakeNetwork {
     cChain: cChainNode,
     faucet: new FakeFaucet(fujiNode),
     sellers: new Map(),
-    seller(origin = "http://localhost:4021") {
+    seller(origin = "http://localhost:3000") {
       const seller = new FakeSeller(new URL(origin).origin, { fuji: fujiNode, cChain: cChainNode });
       network.sellers.set(seller.origin, seller);
       return seller;

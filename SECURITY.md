@@ -161,17 +161,22 @@ only while the agent cannot write the audit folder
 From `@avakit/mcp` 0.5.0 an agent can pay x402 APIs with `x402_pay`. A payment is one
 signature, an EIP-3009 authorization that moves a fixed amount of USDC to one address,
 once, until it expires; the paid server sends the transaction. So it is decided before it
-is signed: only the hosts `AVAKIT_PAYMENT_HOSTS` lists (this machine while it is not set),
-over https unless the host is this machine, with no redirects followed; only USDC on Fuji
-or the C-Chain with the `exact` scheme, never Permit2, usable for at most an hour; at most
-`AVAKIT_MAX_USDC_PAYMENT`, `AVAKIT_MAX_USDC_SESSION` and `AVAKIT_MAX_USDC_DAY`, counted
-from the moment a payment is signed, settled or not; and a person's confirmation above
-`AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment while it is not set. The signer
-checks the token, chain, amount and expiry again when it signs, and signs nothing else for
-the x402 client. A payment is reported as settled only when the settling transaction on
-chain moved exactly the amount to the address that was paid. A mainnet payment needs the
-same three gates as a mainnet transaction. What a paid server answers is returned to the
-agent as data, and a server that asks for no payment gets nothing returned
+is signed: only the hosts `AVAKIT_PAYMENT_HOSTS` lists (port 3000 of this machine, where the
+`x402-api` template serves, while it is not set), over https unless the host is this
+machine, with no redirects followed; only USDC on Fuji or the C-Chain with the `exact`
+scheme, never Permit2, usable for at most an hour; at most `AVAKIT_MAX_USDC_PAYMENT`,
+`AVAKIT_MAX_USDC_SESSION` and `AVAKIT_MAX_USDC_DAY`, counted from the moment a payment is
+signed, settled or not; no second payment for the same URL and payee while an earlier one
+can still be settled; and a person's confirmation above `AVAKIT_CONFIRM_USDC_ABOVE`, and
+for every mainnet payment while it is not set. The signer checks the token, chain, amount
+and expiry again when it signs, and signs nothing else for the x402 client. A payment is
+reported as settled only when a transaction on chain used its authorization and moved
+exactly the amount to the address that was paid: the one the server names, or, when it
+names none, the one USDC's own log points to. A mainnet payment needs the same three gates
+as a mainnet transaction. What a paid server answers is returned to the agent as data; the
+rest of what it says reaches a result or the audit log only as a transaction hash or an
+x402 error code; and a server that asks for no payment gets nothing returned, not even its
+status. `x402_quote` sends only a GET
 ([paying x402 APIs](packages/mcp/README.md#paying-x402-apis-in-usdc)).
 
 ## The shared Fuji faucet

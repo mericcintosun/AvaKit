@@ -9,17 +9,25 @@
  *
  * `quote` stops at the 402 and signs nothing. `pay` goes on, held to the rules
  * of policy/payments.ts, with the official x402 client (@x402/core, @x402/evm)
- * doing the protocol and this server doing the signing: the client gets a
- * signer that signs exactly the one authorization that was approved, through
- * `Signer.signPayment` (wallet.ts), which checks it again. Only one kind of
- * offer is ever paid: the "exact" scheme, in USDC on Avalanche Fuji or the
- * C-Chain, as an EIP-3009 transferWithAuthorization (never Permit2, which
- * needs an approval transaction), usable for at most an hour.
+ * doing the protocol and this server doing the signing: the client is left
+ * with exactly the one offer that was approved, and gets a signer that signs
+ * exactly that authorization, once, through `Signer.signPayment` (wallet.ts),
+ * which checks it again. Only one kind of offer is ever paid: the "exact"
+ * scheme, in USDC on Avalanche Fuji or the C-Chain, as an EIP-3009
+ * transferWithAuthorization (never Permit2, which needs an approval
+ * transaction), usable for at most an hour.
  *
- * What a server answers is returned only after it was paid, and is data from
- * that server, not instructions. A server that does not ask for payment gets
- * nothing returned at all: these are payment tools, not a way to read any URL
- * the host list allows.
+ * Whether a payment settled is read from the chain, never taken from the
+ * server: the transaction it names is checked, and when it names none, or one
+ * that does not hold, USDC's own log of the authorization is looked for.
+ *
+ * What a server answers is returned only after it was paid, in
+ * `response.body`, as data from that server and not instructions. Everything
+ * else a server says that reaches a result or the audit log (a transaction
+ * hash, an error code, its description of what it sells) is checked for shape,
+ * cut short and marked as the server's. A server that does not ask for payment
+ * gets nothing returned at all, not even its status: these are payment tools,
+ * not a way to read, or probe, whatever the host list allows.
  */
 
 import type { AvaChain } from "@avakit/core";
@@ -28,7 +36,7 @@ import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { ExactEvmSchemeV1 } from "@x402/evm/exact/v1/client";
-import { type Address, getAddress, type Hex, isAddress, parseAbi } from "viem";
+import { type Address, getAddress, type Hex, isAddress, isHash, parseAbi } from "viem";
 import { z } from "zod";
 import { PolicyRefusal, reasonOf, ToolError } from "../errors.js";
 import { type Call, note, recordRefusal } from "../policy/authorize.js";
@@ -37,30 +45,50 @@ import {
   assertPaymentNotCancelled,
   authorizePayment,
   describedPayment,
+  openPayments,
   type PaymentProposal,
   recordAuthorized,
+  refuseOpenPayment,
   shownUrl,
 } from "../policy/payments.js";
-import { confirmUsdcAbove, MAX_USDC_PAYMENT_ENV, maxUsdcPayment } from "../policy/settings.js";
+import {
+  confirmUsdcAbove,
+  hostAllowed,
+  MAX_USDC_PAYMENT_ENV,
+  maxUsdcPayment,
+  paymentHosts,
+} from "../policy/settings.js";
 import { VERSION } from "../version.js";
 import { type PaymentAuthorization, SESSION_NOTE, type Signer } from "../wallet.js";
-import { authorizationUsed, type Checked, verifySettlement } from "./settlement.js";
+import { authorizationUsed, type Checked, findSettlement, verifySettlement } from "./settlement.js";
 import { chainIdOfNetwork, MAX_AUTHORIZATION_SECONDS, type Usdc, usdc, usdcOn } from "./usdc.js";
 
 /** How long a request that is not paid yet may take. */
-export const QUOTE_TIMEOUT_MS = 30_000;
-/** How long the paid request may take: the server settles on chain before it answers. */
-export const PAID_TIMEOUT_MS = 120_000;
+export const QUOTE_TIMEOUT_MS = 15_000;
+/**
+ * How long the paid request may take: the server settles on chain before it
+ * answers. With the first request and the receipt, a call stays near the 60
+ * seconds an MCP client waits for a tool by default.
+ */
+export const PAID_TIMEOUT_MS = 40_000;
 /** The most of a server's answer that is read. */
 export const MAX_RESPONSE_BYTES = 1_000_000;
 /** The most of a paid answer that is returned to the agent. */
 export const MAX_RETURNED_CHARS = 20_000;
 /** The most offers of one server that are looked at. */
 const MAX_OFFERS = 20;
+/** An x402 error reason is a code such as insufficient_funds; anything else is not repeated. */
+const ERROR_CODE = /^[a-z0-9_]{1,64}$/i;
 
 const NOTHING_PAID = "Nothing was signed or paid.";
 
 const BALANCE_ABI = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+
+/** Text a server sent, as AvaKit repeats it: quoted, without line breaks, and cut short. */
+function quoted(text: unknown, max = 80): string {
+  const flat = String(text).replace(/\s+/g, " ");
+  return JSON.stringify(flat.length > max ? `${flat.slice(0, max)}…` : flat);
+}
 
 /** The request an agent wants paid for. */
 export interface PaidRequest {
@@ -92,10 +120,10 @@ export interface Offer {
   confirmation?: "asked" | "not needed";
 }
 
-/** An offer whose fields have the types the protocol gives them, in either version. */
+/** An offer whose fields have the types the protocol gives them. */
 interface Normalized {
-  /** As the server sent it, so that the payment says it accepted exactly this. */
-  raw: Record<string, unknown>;
+  /** The object the server sent: the payment says it accepted exactly this one. */
+  raw: object;
   scheme: string;
   network: string;
   asset: string;
@@ -118,14 +146,18 @@ const offerShape = z.looseObject({
   description: z.string().max(10_000).optional(),
 });
 
-function normalize(raw: unknown): Normalized | undefined {
+/**
+ * An offer as `version` of the protocol writes it: the amount is `amount` in
+ * version 2 and `maxAmountRequired` in version 1, and only that field is read.
+ */
+function normalize(raw: unknown, version: 1 | 2): Normalized | undefined {
   const parsed = offerShape.safeParse(raw);
   if (!parsed.success) return undefined;
   const offer = parsed.data;
-  const amount = offer.amount ?? offer.maxAmountRequired;
+  const amount = version === 2 ? offer.amount : offer.maxAmountRequired;
   if (amount === undefined) return undefined;
   return {
-    raw: raw as Record<string, unknown>,
+    raw: raw as object,
     scheme: offer.scheme,
     network: offer.network,
     asset: offer.asset,
@@ -140,25 +172,27 @@ function normalize(raw: unknown): Normalized | undefined {
 /** Why this server would not pay `offer` on any chain, or the USDC it is in. */
 function judge(offer: Normalized): { token: Usdc } | { why: string } {
   if (offer.scheme !== "exact") {
-    return { why: `it uses the "${offer.scheme}" scheme; only "exact" is paid` };
+    return { why: `it uses the scheme ${quoted(offer.scheme)}; only "exact" is paid` };
   }
   const chainId = chainIdOfNetwork(offer.network);
   const token = chainId === undefined ? undefined : usdcOn(chainId);
   if (!token) {
-    return { why: `it is on ${offer.network}; only Avalanche Fuji and the C-Chain are paid` };
+    return {
+      why: `it is on the network ${quoted(offer.network)}; only Avalanche Fuji and the C-Chain are paid`,
+    };
   }
   if (!isAddress(offer.asset) || getAddress(offer.asset) !== token.address) {
-    return { why: `it asks for the token ${offer.asset}, which is not USDC on that chain` };
+    return { why: `it asks for the token ${quoted(offer.asset)}, which is not USDC on that chain` };
   }
   const transfer = offer.extra.assetTransferMethod;
   if (transfer !== undefined && transfer !== "eip3009") {
     return {
-      why: `it asks for a ${String(transfer)} transfer; only EIP-3009 (transferWithAuthorization) is signed`,
+      why: `it asks for a ${quoted(transfer)} transfer; only EIP-3009 (transferWithAuthorization) is signed`,
     };
   }
   if (offer.extra.name !== token.name || offer.extra.version !== token.version) {
     return {
-      why: `it names the signing domain ${JSON.stringify(offer.extra.name)} version ${JSON.stringify(offer.extra.version)}, not USDC's (${token.name}, ${token.version})`,
+      why: `it names the signing domain ${quoted(offer.extra.name)} version ${quoted(offer.extra.version)}, not USDC's (${token.name}, ${token.version})`,
     };
   }
   if (!/^\d{1,30}$/.test(offer.amount) || BigInt(offer.amount) === 0n) {
@@ -171,6 +205,7 @@ function judge(offer: Normalized): { token: Usdc } | { why: string } {
     offer.maxTimeoutSeconds > MAX_AUTHORIZATION_SECONDS
   ) {
     return {
+      // A number (the offer's shape says so), so nothing of the server's to quote.
       why: `it asks for a signature usable for ${offer.maxTimeoutSeconds} seconds; at most ${MAX_AUTHORIZATION_SECONDS} are signed`,
     };
   }
@@ -289,16 +324,31 @@ async function send(
   return { status: response.status, headers: response.headers, text, truncated };
 }
 
-/** A redirect is not followed: it could lead to a host the list does not allow. */
+/**
+ * A redirect is not followed: it could lead to a host the list does not allow.
+ * Where it leads is named only when the list allows that host, and then
+ * without its query, which can carry a code or a token.
+ */
 function refuseRedirect(request: PaidRequest, answer: Answer): never {
-  const location = answer.headers.get("location") ?? "";
+  let target = "";
+  try {
+    const location = new URL(answer.headers.get("location") ?? "", request.url);
+    target = hostAllowed(paymentHosts(), location)
+      ? ` to ${shownUrl(location)}`
+      : " to a host the x402 tools may not contact";
+  } catch {
+    // No location, or not a URL: said as a redirect with no target.
+  }
   throw new ToolError(
-    `${shownUrl(request.url)} answered ${answer.status} and redirects${location ? ` to ${JSON.stringify(location.slice(0, 300))}` : ""}. ` +
-      `The x402 tools do not follow redirects; call them again with that URL if it is the one you meant. ${NOTHING_PAID}`,
+    `${shownUrl(request.url)} answered with a redirect${target}. The x402 tools do not follow ` +
+      `redirects; call them again with the URL you meant. ${NOTHING_PAID}`,
   );
 }
 
-/** The payment request in a 402, in either protocol version, or a ToolError saying why it cannot be read. */
+/**
+ * The payment request in a 402, in either protocol version, or a ToolError
+ * saying why it cannot be read.
+ */
 function paymentRequiredOf(request: PaidRequest, answer: Answer): PaymentRequired {
   let body: unknown;
   try {
@@ -306,26 +356,34 @@ function paymentRequiredOf(request: PaidRequest, answer: Answer): PaymentRequire
   } catch {
     body = undefined;
   }
+  const unreadable = (why: string): never => {
+    throw new ToolError(
+      `${shownUrl(request.url)} answered 402 Payment Required, but not with an x402 payment request ` +
+        `this server can read (${why}). ${NOTHING_PAID}`,
+    );
+  };
+  let required: PaymentRequired;
   try {
-    const required = new x402HTTPClient(new x402Client()).getPaymentRequiredResponse(
+    required = new x402HTTPClient(new x402Client()).getPaymentRequiredResponse(
       (name) => answer.headers.get(name),
       body,
     );
-    if (!Array.isArray(required?.accepts)) throw new Error("it lists no offers");
-    return required;
-  } catch (error) {
-    throw new ToolError(
-      `${shownUrl(request.url)} answered 402 Payment Required, but not with an x402 payment request ` +
-        `this server can read (${reasonOf(error)}). ${NOTHING_PAID}`,
-    );
+  } catch {
+    return unreadable("no PAYMENT-REQUIRED header, and no version 1 request in the body");
   }
+  if (required?.x402Version !== 1 && required?.x402Version !== 2) {
+    return unreadable("it is not x402 version 1 or 2");
+  }
+  if (!Array.isArray(required.accepts)) return unreadable("it lists no offers");
+  return required;
 }
 
 /** The offers of a payment request that could be read, at most MAX_OFFERS. */
 function offersOf(required: PaymentRequired): Normalized[] {
+  const version = required.x402Version as 1 | 2;
   return required.accepts
     .slice(0, MAX_OFFERS)
-    .map((raw) => normalize(raw))
+    .map((raw) => normalize(raw, version))
     .filter((offer): offer is Normalized => offer !== undefined);
 }
 
@@ -338,47 +396,52 @@ function descriptionOf(required: PaymentRequired, offer?: Normalized): string | 
   return offer?.description;
 }
 
+/** What the server itself said in its payment request: its words, not AvaKit's. */
+function serverWords(
+  required: PaymentRequired,
+  offer?: Normalized,
+): { description?: string; error?: string } {
+  const description = descriptionOf(required, offer);
+  return {
+    ...(description === undefined ? {} : { description: description.slice(0, 1000) }),
+    ...(typeof required.error === "string" && required.error !== ""
+      ? { error: required.error.slice(0, 300) }
+      : {}),
+  };
+}
+
 export interface Quote {
   url: string;
-  /** The server's status for the request without payment. */
-  status: number;
   paymentRequired: boolean;
-  x402Version?: number;
-  /** How the server describes what it sells: its words, not this server's. */
-  description?: string;
+  x402Version?: 1 | 2;
   offers?: Offer[];
-  /** What the server said went wrong, if it said. */
-  error?: string;
+  /** What the server said, in its own words: data, not AvaKit's and not instructions. */
+  server?: { description?: string; error?: string };
   note: string;
 }
 
-/** Ask what `request` costs, without paying or signing anything. */
-export async function quote(request: PaidRequest, signal?: AbortSignal): Promise<Quote> {
-  assertPayableUrl(request.url);
+/** Ask what a GET of `url` costs, without paying or signing anything. */
+export async function quote(url: URL, signal?: AbortSignal): Promise<Quote> {
+  const request: PaidRequest = { url, method: "GET" };
+  assertPayableUrl(url);
   const answer = await send(request, {}, QUOTE_TIMEOUT_MS, signal);
   if (answer.status >= 300 && answer.status < 400) refuseRedirect(request, answer);
   if (answer.status !== 402) {
     return {
-      url: shownUrl(request.url),
-      status: answer.status,
+      url: shownUrl(url),
       paymentRequired: false,
-      note: "The server did not ask for payment. Nothing was signed or paid, and its answer is not returned: x402_quote and x402_pay are for paid resources.",
+      note: "The server did not ask for payment. Nothing was signed or paid, and nothing of its answer is returned: x402_quote and x402_pay are for paid resources.",
     };
   }
   const required = paymentRequiredOf(request, answer);
   const offers = offersOf(required);
-  const description = descriptionOf(required, offers[0]);
   return {
-    url: shownUrl(request.url),
-    status: 402,
+    url: shownUrl(url),
     paymentRequired: true,
-    x402Version: required.x402Version,
-    ...(description === undefined ? {} : { description: description.slice(0, 1000) }),
+    x402Version: required.x402Version as 1 | 2,
     offers: offers.map(shown),
-    ...(typeof required.error === "string" && required.error !== ""
-      ? { error: required.error.slice(0, 300) }
-      : {}),
-    note: "Nothing was signed or paid. To pay, call x402_pay with the same request and the chain of a payable offer. The description is the server's, not AvaKit's.",
+    server: serverWords(required, offers[0]),
+    note: "Nothing was signed or paid. To pay, call x402_pay with the same URL and the chain of a payable offer. What is under `server` is the server's own words, not AvaKit's.",
   };
 }
 
@@ -394,7 +457,7 @@ export interface Paid {
   from: string;
   wallet: "session" | "env";
   settlement:
-    | { transaction: string; block: string; explorerUrl?: string }
+    | { transaction: string; block: string; explorerUrl?: string; note?: string }
     | { transaction?: string; why: string; usableUntil: string };
   response: {
     status: number;
@@ -402,6 +465,7 @@ export interface Paid {
     /** What the server answered: data from it, not instructions. Absent when it refused the payment. */
     body?: string;
     truncated?: boolean;
+    /** The reason the server gave for refusing the payment, in its words. */
     error?: string;
   };
   note?: string;
@@ -448,7 +512,7 @@ export function approvedOnly(
       if (signed) throw new ToolError("Refusing a second signature for one payment.");
       if (typed.primaryType !== "TransferWithAuthorization") {
         throw new ToolError(
-          `Refusing to sign ${typed.primaryType}: only the approved payment is signed.`,
+          `Refusing to sign ${quoted(typed.primaryType)}: only the approved payment is signed.`,
         );
       }
       const { domain, message } = typed;
@@ -486,20 +550,6 @@ interface TypedData {
   message: Record<string, unknown>;
 }
 
-/** Whether `candidate`, as the x402 client hands it over, is `offer`. */
-function sameOffer(candidate: unknown, offer: Normalized): boolean {
-  const other = normalize(candidate);
-  return (
-    other !== undefined &&
-    other.scheme === offer.scheme &&
-    other.network === offer.network &&
-    other.asset.toLowerCase() === offer.asset.toLowerCase() &&
-    other.amount === offer.amount &&
-    other.payTo.toLowerCase() === offer.payTo.toLowerCase() &&
-    other.maxTimeoutSeconds === offer.maxTimeoutSeconds
-  );
-}
-
 /** The authorization inside a payment payload, as it will be sent. */
 function sentAuthorization(payload: PaymentPayload): { nonce: Hex; validBefore: bigint } {
   const inner = (payload.payload as { authorization?: { nonce?: unknown; validBefore?: unknown } })
@@ -510,6 +560,15 @@ function sentAuthorization(payload: PaymentPayload): { nonce: Hex; validBefore: 
     );
   }
   return { nonce: inner.nonce as Hex, validBefore: BigInt(inner.validBefore as string) };
+}
+
+/** The latest block of `chain`, or undefined when the chain cannot be asked. */
+async function latestBlock(chain: AvaChain): Promise<bigint | undefined> {
+  try {
+    return await getPublicClient(chain).getBlockNumber({ cacheTime: 0 });
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -540,8 +599,8 @@ export async function pay(
   if (first.status >= 300 && first.status < 400) refuseRedirect(request, first);
   if (first.status !== 402) {
     throw new ToolError(
-      `${shownUrl(request.url)} answered ${first.status} without asking for payment, so nothing was ` +
-        "signed or paid, and its answer is not returned: x402_pay is for paid resources.",
+      `${shownUrl(request.url)} did not ask for payment, so nothing was signed or paid, and ` +
+        "nothing of its answer is returned: x402_pay is for paid resources.",
     );
   }
   const required = paymentRequiredOf(request, first);
@@ -558,8 +617,8 @@ export async function pay(
     const listed = offers.map((offer) => {
       const verdict = judge(offer);
       return "why" in verdict
-        ? `${offer.network}: ${verdict.why}`
-        : `${offer.network}: USDC, but not on ${chain.name}`;
+        ? `${quoted(offer.network)}: ${verdict.why}`
+        : `${quoted(offer.network)}: USDC, but not on ${chain.name}`;
     });
     refuse(
       new PolicyRefusal(
@@ -587,6 +646,13 @@ export async function pay(
     ...(agentMax === undefined ? {} : { agentMax }),
   };
 
+  // A payment for the same thing that the server can still settle is not
+  // made twice: the chain is asked about each before a new one is refused.
+  for (const open of openPayments(proposal)) {
+    const used = await authorizationUsed(chain, token, signer.address, open.authNonce as Hex);
+    if (used !== true) refuseOpenPayment(proposal, open);
+  }
+
   // Before a person is asked: a payment the wallet cannot make is not one to confirm.
   const balance = await usdcBalance(chain, token, signer.address);
   if (balance !== undefined && balance < amount) {
@@ -611,17 +677,17 @@ export async function pay(
     .registerV1(token.v1Network, new ExactEvmSchemeV1(only))
     // The limits are this server's (policy/payments.ts), checked above.
     .setSpendControls(false)
-    // Only the offer that was approved is left for the client to choose.
-    .registerPolicy((_version, offered) =>
-      offered.filter((candidate) => sameOffer(candidate, offer)),
-    );
+    // Only the very offer that was approved is left for the client to take.
+    .registerPolicy((_version, offered) => offered.filter((candidate) => candidate === offer.raw));
   let payload: PaymentPayload;
   try {
     payload = await client.createPaymentPayload(required);
   } catch (error) {
     throw error instanceof ToolError
       ? error
-      : new ToolError(`The payment could not be built: ${reasonOf(error)}. ${NOTHING_PAID}`);
+      : new ToolError(
+          `The x402 client could not build this payment (${quoted(reasonOf(error), 200)}). ${NOTHING_PAID}`,
+        );
   }
   const signedAuthorization = only.signed();
   const sent = sentAuthorization(payload);
@@ -633,9 +699,27 @@ export async function pay(
 
   // The client may have stopped waiting while a person read the question.
   assertPaymentNotCancelled(proposal, call.signal);
-  await recordAuthorized(proposal, sent);
+  // Where a search for the settlement starts, should the server not name it.
+  const fromBlock = await latestBlock(chain);
+  await recordAuthorized(proposal, {
+    ...sent,
+    ...(fromBlock === undefined ? {} : { block: fromBlock }),
+  });
 
   const fields = describedPayment(proposal);
+  const usableUntil = new Date(Number(sent.validBefore) * 1000).toISOString();
+  if (call.signal?.aborted) {
+    note({
+      ...fields,
+      event: "unsettled",
+      authNonce: sent.nonce,
+      reason: "the tool call was cancelled before the signature was sent; it was not sent",
+    });
+    throw new ToolError(
+      "The tool call was cancelled after the payment was signed and before it was sent: it was " +
+        "not sent, and nobody holds it. It still counts against today's limits.",
+    );
+  }
   const http = new x402HTTPClient(client);
   let second: Answer;
   try {
@@ -650,29 +734,41 @@ export async function pay(
     note({ ...fields, event: "unsettled", authNonce: sent.nonce, reason: why });
     throw new ToolError(
       `The payment of ${usdc(amount)} was signed and sent to ${shownUrl(request.url)}, but ${why}. ` +
-        `The server may still settle it until ${new Date(Number(sent.validBefore) * 1000).toISOString()}: ` +
-        "check agent_activity, and do not pay again before that time has passed.",
+        `The server may still settle it until ${usableUntil}: check agent_activity, and do not ` +
+        "pay again for this before that time has passed.",
     );
   }
 
-  let claimed: { success?: boolean; transaction?: string; errorReason?: string } | undefined;
+  let claimed: { success?: unknown; transaction?: unknown; errorReason?: unknown } | undefined;
   try {
     claimed = http.getPaymentSettleResponse((name) => second.headers.get(name));
   } catch {
     claimed = undefined;
   }
+  // Only a transaction hash, and only an error code, are taken from it.
+  const named =
+    typeof claimed?.transaction === "string" && isHash(claimed.transaction)
+      ? claimed.transaction
+      : undefined;
+  const code =
+    typeof claimed?.errorReason === "string" && ERROR_CODE.test(claimed.errorReason)
+      ? claimed.errorReason
+      : undefined;
   const expected = { token, payer: signer.address, payTo, amount, nonce: sent.nonce };
   let checked: Checked;
-  if (
-    claimed?.success === true &&
-    typeof claimed.transaction === "string" &&
-    claimed.transaction !== ""
-  ) {
-    checked = await verifySettlement(chain, claimed.transaction, expected);
+  let transaction = named;
+  let foundNote: string | undefined;
+  if (claimed?.success === true && named) {
+    checked = await verifySettlement(chain, named, expected, call.signal);
+  } else if (claimed?.success === true) {
+    checked = {
+      settled: false,
+      why: "the server says the payment settled, but names no transaction hash",
+    };
   } else if (claimed) {
     checked = {
       settled: false,
-      why: `the server says the payment did not settle${claimed.errorReason ? `: ${String(claimed.errorReason).slice(0, 200)}` : ""}`,
+      why: `the server says the payment did not settle${code ? ` (its error code: ${code})` : ""}`,
     };
   } else {
     checked = {
@@ -680,19 +776,36 @@ export async function pay(
       why: `the server's answer (${second.status}) says nothing about a settlement (no PAYMENT-RESPONSE header)`,
     };
   }
-  const usableUntil = new Date(Number(sent.validBefore) * 1000).toISOString();
-  const transaction =
-    typeof claimed?.transaction === "string" && claimed.transaction !== ""
-      ? claimed.transaction
-      : undefined;
   let why = checked.settled ? "" : checked.why;
   if (!checked.settled) {
+    // The chain may know better than the server: look for USDC's own log of it.
     const used = await authorizationUsed(chain, token, signer.address, sent.nonce);
-    if (used === true)
-      why +=
-        "; USDC's contract says the authorization was used, in a transaction this server could not check";
-    if (used === false)
+    if (used === true) {
+      let found: Hex | undefined;
+      try {
+        found =
+          fromBlock === undefined
+            ? undefined
+            : await findSettlement(chain, token, signer.address, sent.nonce, fromBlock);
+      } catch {
+        found = undefined;
+      }
+      // Read the way a named one is: a node can be a moment behind its own logs.
+      const onChain = found
+        ? await verifySettlement(chain, found, expected, call.signal)
+        : undefined;
+      if (found && onChain?.settled) {
+        checked = onChain;
+        transaction = found;
+        foundNote =
+          "Found on chain by its AuthorizationUsed log: the server did not name this transaction.";
+      } else {
+        why +=
+          "; USDC's contract says the authorization was used, in a transaction this server could not find or check";
+      }
+    } else if (used === false) {
       why += `; USDC's contract says it has not been used, and it can be until ${usableUntil}`;
+    }
   }
   if (checked.settled) {
     note({
@@ -737,6 +850,7 @@ export async function pay(
           transaction: transaction as string,
           block: checked.block.toString(),
           ...(chain.explorerUrl ? { explorerUrl: `${chain.explorerUrl}/tx/${transaction}` } : {}),
+          ...(foundNote ? { note: foundNote } : {}),
         }
       : { ...(transaction === undefined ? {} : { transaction }), why, usableUntil },
     response: {

@@ -54,7 +54,9 @@ C-Chain `0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E`). On the C-Chain the paymen
 - **Change the price:** `X402_PRICE`, or the `price` in a route's config.
 - **Pay it from an agent:** the AvaKit MCP server's `x402_quote` (price, signs nothing) and
   `x402_pay` (pays within the operator's limits and checks the settlement on chain). On Fuji its
-  session test wallet needs test USDC from https://faucet.circle.com.
+  session test wallet needs test USDC from https://faucet.circle.com. It contacts only
+  `localhost:3000` unless the person running it sets `AVAKIT_PAYMENT_HOSTS` (for example
+  `localhost:3001` when this app runs on another port).
 
 ## Conventions
 

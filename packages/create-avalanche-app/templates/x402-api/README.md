@@ -22,7 +22,7 @@ This app runs on the chain it was scaffolded for: `__CHAIN_CONST__` from `@avaki
 
 ## Pay it
 
-- **With an AI agent.** Add AvaKit's MCP server (`claude mcp add avakit -- npx -y @avakit/mcp` for Claude Code) and ask: *"Pay http://localhost:3000/api/snapshot with x402 and show me what it returns."* Its `x402_pay` tool pays within limits the person running it sets, and checks the settlement on chain. On Fuji its temporary test wallet needs test USDC: [faucet.circle.com](https://faucet.circle.com) gives it for free (choose Avalanche Fuji), and the agent's `wallet_status` tool shows the address.
+- **With an AI agent.** Add AvaKit's MCP server (`claude mcp add avakit -- npx -y @avakit/mcp` for Claude Code) and ask: *"Pay http://localhost:3000/api/snapshot with x402 and show me what it returns."* Its `x402_pay` tool pays within limits the person running it sets, and checks the settlement on chain. It contacts only `localhost:3000` unless its `AVAKIT_PAYMENT_HOSTS` says otherwise: when this app runs on another port or host, add that one there (for example `AVAKIT_PAYMENT_HOSTS=localhost:3001`). On Fuji its temporary test wallet needs test USDC: [faucet.circle.com](https://faucet.circle.com) gives it for free (choose Avalanche Fuji), and the agent's `wallet_status` tool shows the address.
 - **From the command line.** `curl -i http://localhost:3000/api/snapshot` answers 402, with the price in the `PAYMENT-REQUIRED` header.
 - **From code.** `@x402/fetch` pays for you with any wallet that holds USDC; the page shows the snippet.
 

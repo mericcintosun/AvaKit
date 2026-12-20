@@ -53,50 +53,58 @@ export interface SettlementReceipt {
   logs: readonly { address: string; data: Hex; topics: readonly Hex[] }[];
 }
 
-/** Check `receipt` against `expected`. */
+/** A USDC event in a log, or undefined for any other log. */
+function usdcEvent(
+  log: SettlementReceipt["logs"][number],
+  token: Usdc,
+): ReturnType<typeof decodeEventLog<typeof USDC_EVENTS>> | undefined {
+  if (getAddress(log.address) !== token.address) return undefined;
+  try {
+    return decodeEventLog({
+      abi: USDC_EVENTS,
+      data: log.data,
+      topics: log.topics as [Hex, ...Hex[]],
+    });
+  } catch {
+    return undefined; // Another of the token's events.
+  }
+}
+
+/**
+ * Check `receipt` against `expected`. USDC's transferWithAuthorization logs
+ * AuthorizationUsed and then, as the very next log, the Transfer it makes; so
+ * the Transfer that counts is the one right after this authorization's
+ * AuthorizationUsed, not any Transfer of the same parties elsewhere in the
+ * transaction (a settlement can carry several payments).
+ */
 export function checkReceipt(receipt: SettlementReceipt, expected: Expected): Checked {
   const block = receipt.blockNumber;
   if (receipt.status !== "success") {
     return { settled: false, why: "the transaction reverted", block };
   }
-  let used = false;
-  let moved = false;
-  for (const entry of receipt.logs) {
-    if (getAddress(entry.address) !== expected.token.address) continue;
-    let event: ReturnType<typeof decodeEventLog<typeof USDC_EVENTS>>;
-    try {
-      event = decodeEventLog({
-        abi: USDC_EVENTS,
-        data: entry.data,
-        topics: entry.topics as [Hex, ...Hex[]],
-      });
-    } catch {
-      continue; // Another of the token's events.
-    }
-    if (
-      event.eventName === "AuthorizationUsed" &&
+  const at = receipt.logs.findIndex((log) => {
+    const event = usdcEvent(log, expected.token);
+    return (
+      event?.eventName === "AuthorizationUsed" &&
       getAddress(event.args.authorizer) === expected.payer &&
       event.args.nonce.toLowerCase() === expected.nonce.toLowerCase()
-    ) {
-      used = true;
-    }
-    if (
-      event.eventName === "Transfer" &&
-      getAddress(event.args.from) === expected.payer &&
-      getAddress(event.args.to) === expected.payTo &&
-      event.args.value === expected.amount
-    ) {
-      moved = true;
-    }
-  }
-  if (!used) {
+    );
+  });
+  if (at === -1) {
     return {
       settled: false,
       why: "the transaction does not use this payment's authorization (no AuthorizationUsed for its nonce)",
       block,
     };
   }
-  if (!moved) {
+  const next = receipt.logs[at + 1];
+  const transfer = next ? usdcEvent(next, expected.token) : undefined;
+  if (
+    transfer?.eventName !== "Transfer" ||
+    getAddress(transfer.args.from) !== expected.payer ||
+    getAddress(transfer.args.to) !== expected.payTo ||
+    transfer.args.value !== expected.amount
+  ) {
     return {
       settled: false,
       why: "the transaction does not move the amount from the payer to the address that was to be paid",
@@ -107,13 +115,14 @@ export function checkReceipt(receipt: SettlementReceipt, expected: Expected): Ch
 }
 
 /** How long a settlement's receipt is waited for: the server said it was sent, so it should be quick. */
-export const SETTLEMENT_RECEIPT_TIMEOUT_MS = 60_000;
+export const SETTLEMENT_RECEIPT_TIMEOUT_MS = 10_000;
 
-/** Read the receipt of `hash` on `chain` and check it. Never throws. */
+/** Read the receipt of `hash` on `chain` and check it. Never throws. Stops waiting once `signal` aborts. */
 export async function verifySettlement(
   chain: AvaChain,
   hash: string,
   expected: Expected,
+  signal?: AbortSignal,
 ): Promise<Checked> {
   if (!isHash(hash))
     return { settled: false, why: `${JSON.stringify(hash)} is not a transaction hash` };
@@ -126,6 +135,9 @@ export async function verifySettlement(
     } catch (error) {
       // No receipt yet is the normal answer at first; anything else is worth saying.
       trouble = error instanceof TransactionReceiptNotFoundError ? "" : reasonOf(error);
+    }
+    if (signal?.aborted) {
+      return { settled: false, why: "the client stopped waiting before the receipt could be read" };
     }
     const waited = clock.now() - started;
     if (waited >= SETTLEMENT_RECEIPT_TIMEOUT_MS) {
@@ -161,4 +173,39 @@ export async function authorizationUsed(
   } catch {
     return undefined;
   }
+}
+
+/** The widest block range one eth_getLogs request asks for: what public endpoints accept. */
+export const LOG_RANGE = 2_000n;
+
+/**
+ * The transaction that used `payer`'s authorization with `nonce`, found by
+ * USDC's AuthorizationUsed log between `fromBlock` and `toBlock` (the latest
+ * block when not given), or undefined when there is none in that range.
+ * Throws when the chain cannot be asked.
+ */
+export async function findSettlement(
+  chain: AvaChain,
+  token: Usdc,
+  payer: Address,
+  nonce: Hex,
+  fromBlock: bigint,
+  toBlock?: bigint,
+): Promise<Hex | undefined> {
+  const client = getPublicClient(chain);
+  const last = toBlock ?? (await client.getBlockNumber({ cacheTime: 0 }));
+  const event = USDC_EVENTS.find((item) => item.name === "AuthorizationUsed");
+  for (let from = fromBlock; from <= last; from += LOG_RANGE) {
+    const to = from + LOG_RANGE - 1n < last ? from + LOG_RANGE - 1n : last;
+    const logs = await client.getLogs({
+      address: token.address,
+      event,
+      args: { authorizer: payer, nonce },
+      fromBlock: from,
+      toBlock: to,
+    });
+    const found = logs.find((log) => log.transactionHash);
+    if (found?.transactionHash) return found.transactionHash;
+  }
+  return undefined;
 }

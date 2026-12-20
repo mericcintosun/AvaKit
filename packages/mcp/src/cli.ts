@@ -81,7 +81,7 @@ export const ENVIRONMENT_SUMMARIES: readonly (readonly [name: string, summary: s
   ],
   [
     "AVAKIT_PAYMENT_HOSTS",
-    "Hosts the x402 tools may contact and pay (comma list, *.domain allowed; unset: localhost)",
+    "Hosts the x402 tools may contact and pay (comma list, host:port; unset: localhost:3000)",
   ],
   ["AVAKIT_MAX_USDC_PAYMENT", "Most USDC one x402 payment may be (default 0.1)"],
   ["AVAKIT_MAX_USDC_DAY", "Most USDC a wallet may pay on a chain in a UTC day (default 1)"],

@@ -14,8 +14,12 @@
  *   • a settled x402 payment's transaction succeeded in the block the log
  *     gives, used the authorization the log names (its nonce, from the signer)
  *     and moved exactly the amount, in USDC, to the address that was paid;
- *   • for a payment the log does not call settled, what USDC's contract says
- *     of its authorization (used or not, and until when it can be) is reported.
+ *     A `settled` line must say what its `authorized` line signed (the token,
+ *     who is paid, the amount, the URL), and a nonce appears once;
+ *   • for a payment the log does not call settled, USDC's contract is asked
+ *     whether its authorization was used; when it was, the settling
+ *     transaction is found by its AuthorizationUsed log, from the block the
+ *     `authorized` line records, and checked like a named one.
  *
  * Refusals, a person's answers and transactions still unconfirmed name nothing
  * on a chain to compare with; they are counted. Only Fuji and the C-Chain are
@@ -36,6 +40,7 @@ import { reasonOf } from "../errors.js";
 import {
   AUTHORIZATION_STATE_ABI,
   checkReceipt,
+  findSettlement,
   type SettlementReceipt,
 } from "../x402/settlement.js";
 import { usdcOn } from "../x402/usdc.js";
@@ -59,7 +64,22 @@ export interface ChainReader {
   >;
   /** Whether USDC's contract `token` says `payer`'s authorization with `nonce` was used. */
   authorizationUsed(token: Address, payer: Address, nonce: Hex): Promise<boolean>;
+  /** The transaction whose AuthorizationUsed log names `payer` and `nonce`, between two blocks, or null. */
+  findAuthorizationUse(
+    token: Address,
+    payer: Address,
+    nonce: Hex,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<Hex | null>;
 }
+
+/**
+ * How far past the block an authorization was signed at its settlement is
+ * looked for: an authorization is usable for at most an hour, and Avalanche
+ * makes a block every second or two.
+ */
+export const SETTLEMENT_SEARCH_BLOCKS = 4_000n;
 
 /** The chains a log can name, by id. */
 const CHAINS: ReadonlyMap<number, AvaChain> = new Map([
@@ -101,6 +121,21 @@ export function chainReader(chain: AvaChain): ChainReader {
         functionName: "authorizationState",
         args: [payer, nonce],
       })) as boolean;
+    },
+    async findAuthorizationUse(token, payer, nonce, fromBlock, toBlock) {
+      const latest = await client.getBlockNumber({ cacheTime: 0 });
+      const usdc = usdcOn(chain.id);
+      if (!usdc || getAddress(token) !== usdc.address) return null;
+      return (
+        (await findSettlement(
+          chain,
+          usdc,
+          payer,
+          nonce,
+          fromBlock,
+          toBlock < latest ? toBlock : latest,
+        )) ?? null
+      );
     },
   };
 }
@@ -184,11 +219,24 @@ export async function replayAudit(
     }
     return read;
   };
-  const settledNonces = new Set(
-    entries
-      .filter((entry) => entry.event === "settled" && entry.authNonce)
-      .map((entry) => (entry.authNonce as string).toLowerCase()),
-  );
+  // A payment is one `authorized` entry, and at most one `settled` entry for
+  // the same chain, signer and nonce, which must say the same about it.
+  const paymentKey = (entry: AuditEntry) =>
+    `${entry.chainId}:${(entry.signer ?? "").toLowerCase()}:${(entry.authNonce ?? "").toLowerCase()}`;
+  const authorizedAt = new Map<string, AuditEntry>();
+  const settledAt = new Map<string, AuditEntry>();
+  const repeated = new Set<AuditEntry>();
+  for (const entry of entries) {
+    const into =
+      entry.event === "authorized"
+        ? authorizedAt
+        : entry.event === "settled"
+          ? settledAt
+          : undefined;
+    if (!into) continue;
+    if (into.has(paymentKey(entry))) repeated.add(entry);
+    else into.set(paymentKey(entry), entry);
+  }
   let compared = 0;
   let other = 0;
   for (const entry of entries) {
@@ -216,8 +264,35 @@ export async function replayAudit(
         report.push(`${at}: ${payment}, so it cannot be checked.`);
         continue;
       }
-      // An authorization whose settlement the log names is compared at that entry.
-      if (entry.event === "authorized" && settledNonces.has(payment.nonce.toLowerCase())) continue;
+      if (repeated.has(entry)) {
+        ok = false;
+        report.push(`${at}: an earlier line already has this ${entry.event} payment's nonce.`);
+        continue;
+      }
+      const authorized = authorizedAt.get(paymentKey(entry));
+      if (entry.event === "settled") {
+        // Checked against what was signed, which is what the limits count.
+        if (!authorized) {
+          ok = false;
+          report.push(`${at}: no line says this payment was authorized.`);
+          continue;
+        }
+        const said: string[] = [];
+        if (!same(authorized.asset, entry.asset)) said.push("the token");
+        if (!same(authorized.payTo, entry.payTo)) said.push("who is paid");
+        if (authorized.amount !== entry.amount) said.push("the amount");
+        if (authorized.url !== entry.url) said.push("the URL");
+        if (said.length > 0) {
+          ok = false;
+          report.push(
+            `${at}: it does not say what line ${authorized.seq} authorized (${said.join(", ")}).`,
+          );
+          continue;
+        }
+      } else if (settledAt.has(paymentKey(entry))) {
+        // Compared with the chain at its `settled` line.
+        continue;
+      }
       compared += 1;
       const read = readerFor(chain);
       try {
@@ -244,17 +319,52 @@ export async function replayAudit(
               `${at}: on ${chain.name} it settled in block ${found.blockNumber}, not ${entry.block}.`,
             );
           }
-        } else {
-          const used = await read.authorizationUsed(token.address, payment.payer, payment.nonce);
-          const until = entry.validBefore
-            ? new Date(Number(entry.validBefore) * 1000).toISOString()
-            : undefined;
-          report.push(
-            used
-              ? `${at}: the log names no settlement, and USDC's contract on ${chain.name} says the authorization was used: the payment was made.`
-              : `${at}: USDC's contract on ${chain.name} says the authorization has not been used${until ? `; it can be until ${until}` : ""}.`,
-          );
+          continue;
         }
+        // An authorization the log does not call settled: what does the chain say?
+        const until = entry.validBefore
+          ? new Date(Number(entry.validBefore) * 1000).toISOString()
+          : undefined;
+        if (!(await read.authorizationUsed(token.address, payment.payer, payment.nonce))) {
+          report.push(
+            `${at}: USDC's contract on ${chain.name} says the authorization has not been used${until ? `; it can be until ${until}` : ""}.`,
+          );
+          continue;
+        }
+        // Used, so a transaction moved the money: find it, and check that it
+        // moved what this line says was signed.
+        if (entry.block === undefined || !/^\d{1,20}$/.test(entry.block)) {
+          ok = false;
+          report.push(
+            `${at}: USDC's contract says the authorization was used, and the line gives no block to look for its settlement from, so what it moved cannot be checked.`,
+          );
+          continue;
+        }
+        const from = BigInt(entry.block);
+        const hash = await read.findAuthorizationUse(
+          token.address,
+          payment.payer,
+          payment.nonce,
+          from,
+          from + SETTLEMENT_SEARCH_BLOCKS,
+        );
+        const found = hash ? await read.receipt(hash) : null;
+        if (!hash || !found) {
+          ok = false;
+          report.push(
+            `${at}: USDC's contract says the authorization was used, but ${chain.name} shows no AuthorizationUsed log for it in the ${SETTLEMENT_SEARCH_BLOCKS} blocks after block ${from}.`,
+          );
+          continue;
+        }
+        const checked = checkReceipt(found, { token, ...payment });
+        if (!checked.settled) {
+          ok = false;
+          report.push(`${at}: it was settled in ${hash} on ${chain.name}, but ${checked.why}.`);
+          continue;
+        }
+        report.push(
+          `${at}: the log names no settlement, and ${chain.name} shows it settled as signed, in ${hash} (block ${found.blockNumber}).`,
+        );
       } catch (error) {
         ok = false;
         report.push(`${at}: ${chain.name} could not be asked (${reasonOf(error)}).`);
