@@ -148,6 +148,27 @@ describe("what a template needs set", () => {
   });
 });
 
+describe("the GitHub issue forms", () => {
+  const form = (name: string) =>
+    readFileSync(path.join(here, "..", "..", "..", ".github", "ISSUE_TEMPLATE", name), "utf8");
+  const ids = listTemplates()
+    .map((t) => t.id)
+    .sort();
+
+  it("name every template a bug can be in, and no other", () => {
+    const sentence = form("bug_report.md").match(/One of: ([^.]+)\./)?.[1] ?? "";
+    expect(sentence.split(/,\s*/).sort()).toEqual(ids);
+  });
+
+  it("offer every template in the first-run report, and no other", () => {
+    const options = form("first-run-report.yml").match(
+      /label: Template\n[\s\S]*?options:\n((?: +- .+\n)+)/,
+    );
+    const offered = [...(options?.[1] ?? "").matchAll(/- (.+)\n/g)].map((m) => m[1]);
+    expect(offered.filter((o) => o !== "None, or I do not know").sort()).toEqual(ids);
+  });
+});
+
 describe("template status", () => {
   it("marks exactly the three templates that need Avalanche CLI as experimental", () => {
     // Spelled out, like the chains: making a template experimental, or taking
