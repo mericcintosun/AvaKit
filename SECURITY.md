@@ -32,8 +32,9 @@ Some protections below arrived on 2026-11-22, in that day's release (`@avakit/co
 ## Exception 1: the burner wallet holds a key in the browser
 
 `burnerAdapter()` (`@avakit/core`) is the zero-setup path that lets a stranger try a
-real Fuji transaction without installing a wallet. Every scaffolded template wires it
-up: the five Fuji templates on Fuji, the other three on their local devnet.
+real Fuji transaction without installing a wallet. Every dapp template wires it up: the
+five Fuji dapps on Fuji, the other three on their local devnet. `x402-api` connects no
+wallet.
 
 - **What it is.** It calls viem's `generatePrivateKey()` **in the browser** and, by
   default, persists that key to **`localStorage` in the clear** (`avakit.burner.pk`).
@@ -121,10 +122,11 @@ without a key being created, funded and configured first.
   is checked again when the transaction is signed. `write_contract` does not send AVAX
   with a call on mainnet, and from 0.3.0 it is held to the write limits
   there as on Fuji. Leave `AVAKIT_ALLOW_MAINNET` unset for everyday testnet work.
-- **`create-avalanche-app`.** Only the `minimal` template can be scaffolded for C-Chain
-  mainnet (`--chain c-chain`); the scaffolder and the MCP server's `scaffold_app`
-  refuse that chain for every other template. A mainnet scaffold has no burner wallet,
-  no faucet and no bundled demo Web3Auth client ID.
+- **`create-avalanche-app`.** Only the `minimal` and `x402-api` templates can be
+  scaffolded for C-Chain mainnet (`--chain c-chain`); the scaffolder and the MCP server's
+  `scaffold_app` refuse that chain for every other template. A mainnet scaffold has no
+  burner wallet, no faucet and no bundled demo Web3Auth client ID. An `x402-api` app made
+  for the C-Chain is paid in real USDC.
 
 ## The MCP server's write limits
 
@@ -181,7 +183,7 @@ status. `x402_quote` sends only a GET
 
 ## The shared Fuji faucet
 
-The five Fuji templates and the MCP session test wallet ask AvaKit's shared faucet
+The five Fuji dapps and the MCP session test wallet ask AvaKit's shared faucet
 (`https://avakit-faucet.avakit.workers.dev/fund`, exported from `@avakit/core` as
 `AVAKIT_FAUCET_URL`) for test AVAX, so that a first transaction can be paid for.
 

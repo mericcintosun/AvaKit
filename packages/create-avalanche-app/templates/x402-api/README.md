@@ -1,6 +1,6 @@
 # __PROJECT_NAME__
 
-A paid API on Avalanche, scaffolded with [AvaKit](https://github.com/mericcintosun/AvaKit). Each request to `/api/snapshot` costs $0.001 in USDC, paid with [x402](https://www.x402.org): the client signs a USDC authorization, the route answers, and the payment is settled on chain. No account and no API key, for you or for whoever pays.
+A paid API on Avalanche, scaffolded with [AvaKit](https://github.com/mericcintosun/AvaKit). Each request to `/api/snapshot` costs $0.001 in USDC, paid with [x402](https://www.x402.org): the client signs a USDC authorization, the route answers, and the payment is settled on chain. Whoever pays needs no account and no API key.
 
 ## Getting started
 
@@ -28,7 +28,14 @@ This app runs on the chain it was scaffolded for: `__CHAIN_CONST__` from `@avaki
 
 ## Who settles a payment
 
-Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By default PayAI's public facilitator does it: no account and no key, free on Fuji, and on the C-Chain free for a first allowance of settlements per receiving address (see [docs.payai.network](https://docs.payai.network)). After that each settlement has a fee, which on the C-Chain can be more than this app's default price of $0.001: set `X402_PRICE` to cover it. `X402_FACILITATOR_URL` picks another one; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator.
+Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By default PayAI's public facilitator does it, with no account and no key:
+
+- **On Fuji** it is free.
+- **On the C-Chain** it is free until the address in `X402_PAY_TO` has used up the free credits PayAI gives it. Then PayAI stops settling for that address: payments fail, and nobody is charged, until you buy credits and send an API key, which this app does not do ([PayAI's pricing](https://docs.payai.network/x402/facilitators/pricing)). Before that happens, pick one of the two below.
+
+`X402_FACILITATOR_URL` names another facilitator; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator.
+
+On the C-Chain a settlement can cost more than this app's default price of $0.001: set `X402_PRICE` to cover what it costs you.
 
 ## Make it your API
 

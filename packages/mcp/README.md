@@ -177,7 +177,7 @@ Needs no key and sends nothing. A contract that `scaffold_app` created can be re
 
 ### `wallet_status`
 
-Takes `chain` (`"fuji"` by default). Returns `{ address, source, chain, balanceWei, balanceAvax, note? }`, where `source` is `"session"`, `"env"` or `"none"`. On Fuji with no key it creates the session wallet if it does not exist yet and reports it; a zero balance there is normal, because the signing tools fund it when it cannot pay. It never asks the faucet for anything. On mainnet without `AVAKIT_DEPLOYER_KEY` the source is `"none"` and the address and balances are `null`.
+Takes `chain` (`"fuji"` by default). Returns `{ address, source, chain, balanceWei, balanceAvax, balanceUsdc, note? }`, where `source` is `"session"`, `"env"` or `"none"`. On Fuji with no key it creates the session wallet if it does not exist yet and reports it; a zero balance there is normal, because the signing tools fund it when it cannot pay. `balanceUsdc` is what `x402_pay` pays with, or `null` when it could not be read. It never asks the faucet for anything. On mainnet without `AVAKIT_DEPLOYER_KEY` the source is `"none"` and the address and balances are `null`.
 
 ### When something fails
 
@@ -318,7 +318,7 @@ It checks the hashes, then reads every transaction the file names back from Fuji
 
 From 0.5.0. [x402](https://www.x402.org) is HTTP's 402 Payment Required put to use: a server answers a request it wants paid for with 402 and the ways it accepts payment, the client signs a payment and sends the request again, and the server has the payment settled on chain and answers. `x402_quote` asks the price and signs nothing. `x402_pay` pays, with the official x402 client (`@x402/core`, `@x402/evm`) doing the protocol and this server doing the signing.
 
-A payment is not a transaction this server sends. It is one signature, an EIP-3009 authorization that lets whoever holds it move a fixed amount of USDC from your wallet to one address, once, until it expires. The server that is paid settles it and pays the network fee, so the wallet needs USDC but no AVAX. Once the signature has left, it counts as spent. So everything below is decided before it is signed:
+A payment is not a transaction this server sends. It is one signature, an EIP-3009 authorization that lets whoever holds it move a fixed amount of USDC from your wallet to one address, once, until it expires. The server that is paid, or a facilitator acting for it, settles it and pays the network fee, so the wallet needs USDC but no AVAX. Once the signature has left, it counts as spent. So everything below is decided before it is signed:
 
 1. **Where**: only hosts `AVAKIT_PAYMENT_HOSTS` lists, as comma-separated host names (`api.example.com`, or `*.example.com` for every host under that domain), each with `:` and a port to allow that port only (`localhost:4021`). While it is not set, only port 3000 of this machine (`localhost:3000`, `127.0.0.1:3000`, `[::1]:3000`), where the `x402-api` template serves; `*` allows any host. A host other than this machine is paid over https only, and redirects are not followed. This is checked before any request goes out, by `x402_quote` too, which sends nothing but a GET.
 2. **What**: only the x402 `exact` scheme, in USDC on Avalanche Fuji or the C-Chain, signed as EIP-3009 `transferWithAuthorization` under USDC's own signing domain, and usable for at most an hour. Never Permit2, which needs an approval transaction. Of the offers that qualify on the chain the call names (`fuji` by default), the cheapest is paid.
@@ -351,15 +351,16 @@ On Fuji the session test wallet can pay, once it holds test USDC: [faucet.circle
 ## Scaffolding
 
 **Templates and chains.** `scaffold_app` takes a `chain`, `fuji` by default. A template can only
-be scaffolded for the chains `list_templates` reports for it: `minimal` also supports `c-chain`
-(mainnet), every other template is Fuji-only. Any other combination is refused with a message that
-names the chains the template supports.
+be scaffolded for the chains `list_templates` reports for it: `minimal` and `x402-api` also support
+`c-chain` (mainnet), every other template is Fuji-only. Any other combination is refused with a
+message that names the chains the template supports.
 
 **What comes back.** The project's `path`, its `files`, `nextSteps`, and `artifacts`: the paths,
 relative to the working directory, of the compiled contracts in the new project. They are what
 `deploy_contract` and `write_contract` take as `artifactPath`, and `nextSteps` ends with the exact
-calls. A template without a single-contract artifact of its own (`minimal`, `eerc-token`,
-`token-bridge`) has none. `icm-messenger` and `l1-launch` list theirs, but their apps run on a local
+calls. A template without a single-contract artifact of its own (`minimal`, `x402-api`, `eerc-token`,
+`token-bridge`) has none. For `x402-api` the next steps also say what to set before it can be paid:
+`X402_PAY_TO`, the address that receives the USDC. `icm-messenger` and `l1-launch` list theirs, but their apps run on a local
 network that `scaffold_app`'s next steps start, and the signing tools reach Fuji and the C-Chain
 only.
 
@@ -391,19 +392,19 @@ relative to it. Only whoever configures the server can set it; a tool caller can
 
 ## Your own key
 
-Set `AVAKIT_DEPLOYER_KEY` in the server's environment and `deploy_contract` and `write_contract` sign with it, on Fuji and (behind the gates below) on mainnet. It is 64 hex characters, with or without the `0x` prefix. On Fuji, use a **throwaway testnet key** — never a key holding real funds.
+Set `AVAKIT_DEPLOYER_KEY` in the server's environment and `deploy_contract`, `write_contract` and `x402_pay` sign with it, on Fuji and (behind the gates below) on mainnet. It is 64 hex characters, with or without the `0x` prefix. On Fuji, use a **throwaway testnet key** — never a key holding real funds.
 
-With your own key the tools refuse up front when it cannot pay for the transaction, and the faucet is never asked. To call a contract you deployed some other way, or in an earlier run of the server, list it in `AVAKIT_WRITE_ALLOWLIST`: see [Write limits](#write-limits).
+With your own key the tools refuse up front when it cannot pay for the transaction or the payment, and the faucet is never asked. To call a contract you deployed some other way, or in an earlier run of the server, list it in `AVAKIT_WRITE_ALLOWLIST`: see [Write limits](#write-limits).
 
 ## Mainnet
 
-Everything goes to Fuji unless a call asks for `chain: "c-chain"`. A mainnet deploy or contract call needs **three** things, and is refused unless all are present:
+Everything goes to Fuji unless a call asks for `chain: "c-chain"`. A mainnet deploy, contract call or x402 payment needs **three** things, and is refused unless all are present:
 
 1. your own key in `AVAKIT_DEPLOYER_KEY` — the session test wallet is never used on mainnet;
 2. `confirm: true` in the tool call; and
 3. `AVAKIT_ALLOW_MAINNET=1` in the environment the server runs in.
 
-From 0.4.0 a person also confirms every mainnet transaction through your MCP client before it is signed, unless `AVAKIT_CONFIRM_ABOVE` says otherwise: see [Spending limits](#spending-limits-a-persons-confirmation-and-the-audit-log). The day's limit, `AVAKIT_MAX_SPEND_DAY`, applies there too.
+From 0.4.0 a person also confirms every mainnet transaction through your MCP client before it is signed, unless `AVAKIT_CONFIRM_ABOVE` says otherwise: see [Spending limits](#spending-limits-a-persons-confirmation-and-the-audit-log). The day's limit, `AVAKIT_MAX_SPEND_DAY`, applies there too. From 0.5.0 the same holds for every mainnet payment, with `AVAKIT_CONFIRM_USDC_ABOVE` and `AVAKIT_MAX_USDC_DAY`: see [Paying x402 APIs](#paying-x402-apis-in-usdc).
 
 `confirm: true` alone is not enough, on purpose. An agent can be talked into passing it by a
 prompt-injected instruction, but it cannot change the environment of the server process — so a
@@ -443,7 +444,7 @@ a tool call.
 | `AVAKIT_DEPLOYER_KEY` | Your own private key for `deploy_contract`, `write_contract` and `x402_pay`. Unset, they use the session test wallet on Fuji and refuse on mainnet. The other tools need no key. |
 | `AVAKIT_TEST_WALLET` | Set to `0` to turn the session test wallet off, so nothing is signed without `AVAKIT_DEPLOYER_KEY`. |
 | `AVAKIT_FAUCET_URL` | Another deployment of the AvaKit faucet for the session wallet to ask, instead of the hosted one. |
-| `AVAKIT_ALLOW_MAINNET` | Set to `1` to allow mainnet transactions (which also need your own key and `confirm: true`). Unset, the server is testnet-only. |
+| `AVAKIT_ALLOW_MAINNET` | Set to `1` to allow mainnet transactions and payments (which also need your own key and `confirm: true`). Unset, the server is testnet-only. |
 | `AVAKIT_WRITE_ALLOWLIST` | From 0.3.0: comma-separated addresses `write_contract` may call besides the contracts the server deployed in this session; `*` allows any. Unset, only this session's deployments. See [Write limits](#write-limits). |
 | `AVAKIT_MAX_VALUE` | From 0.3.0: the most AVAX one `deploy_contract` or `write_contract` call may send, as a decimal number. Unset, `0.1`; `0` allows none. |
 | `AVAKIT_METHOD_ALLOWLIST` | From 0.4.0: the functions `write_contract` may call, as comma-separated signatures such as `mint()`. Unset or `*`, any. See [Spending limits](#spending-limits-a-persons-confirmation-and-the-audit-log). |

@@ -39,7 +39,9 @@ C-Chain `0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E`). On the C-Chain the paymen
 - `X402_PAY_TO` — required: the address that receives the USDC. An address, never a key.
 - `X402_PRICE` — the price per request in US dollars, `$0.001` when empty.
 - `X402_FACILITATOR_URL` — who settles, when `X402_SETTLER_KEY` is not set. Empty = PayAI's public
-  facilitator (`https://facilitator.payai.network`, no account). Others with no account:
+  facilitator (`https://facilitator.payai.network`, no account). It is free on Fuji. On the C-Chain
+  it stops settling for `X402_PAY_TO` once that address has used up its free credits, until credits
+  are bought and an API key is sent, which this app does not do. Others with no account:
   `https://facilitator.ultravioletadao.xyz`, `https://x402.0xgasless.com`.
 - `X402_SETTLER_KEY` — settle on this server instead, with this key's wallet paying the fees in
   AVAX. A secret: `.env.local` only, never in code, logs, the page or a commit.

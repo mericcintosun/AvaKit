@@ -581,7 +581,7 @@ const EN: Strings = {
     {
       title: "Paid API (x402)",
       description:
-        "An API that AI agents pay per request in USDC with x402: no account and no API key, for you or for them. A public facilitator settles each payment on Avalanche, or your own server does.",
+        "An API that AI agents pay per request in USDC with x402. Whoever pays needs no account and no API key. A public facilitator settles each payment on Avalanche, or your own server does.",
       highlights: [
         "The official x402 v2 packages (@x402/next)",
         "Test USDC on Fuji, real USDC on the C-Chain",
@@ -978,7 +978,7 @@ const TR: Strings = {
     {
       title: "Ücretli API (x402)",
       description:
-        "Yapay zekâ ajanlarının her istek için x402 ile USDC ödediği bir API: ne senin ne de onların hesaba ya da API anahtarına ihtiyacı var. Her ödemeyi Avalanche'ta herkese açık bir aracı ya da kendi sunucun zincire yazar.",
+        "Yapay zekâ ajanlarının her istek için x402 ile USDC ödediği bir API. Ödeyenin hesaba ya da API anahtarına ihtiyacı yok. Her ödemeyi Avalanche'ta herkese açık bir aracı ya da kendi sunucun zincire yazar.",
       highlights: [
         "Resmi x402 v2 paketleri (@x402/next)",
         "Fuji'de test USDC'si, C-Chain'de gerçek USDC",
