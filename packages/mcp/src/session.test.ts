@@ -453,6 +453,7 @@ describe("where the session wallet is not used", () => {
       chain: "c-chain",
       balanceWei: null,
       balanceAvax: null,
+      balanceUsdc: null,
       note: expect.stringContaining("The session test wallet works on the Fuji testnet only."),
     });
     // No wallet was made for it, and neither chain nor the faucet heard a thing.
@@ -483,6 +484,7 @@ describe("where the session wallet is not used", () => {
       chain: "fuji",
       balanceWei: null,
       balanceAvax: null,
+      balanceUsdc: null,
       note: asksForKey,
     });
     expect(generated).toEqual([]);

@@ -186,11 +186,12 @@ export function nextSteps(
   projectName: string,
   template: string,
 ): string[] {
-  const setup = listTemplates().find((t) => t.id === template)?.setup;
+  const { setup, configure } = listTemplates().find((t) => t.id === template) ?? {};
   return [
     `cd ${projectName}`,
     ...(installed ? [] : [`${pm} install`]),
     ...(setup ? [`${pm} run ${setup}`] : []),
+    ...(configure ? [configure] : []),
     `${pm} run dev`,
   ];
 }

@@ -13,6 +13,7 @@ import {
   isChainId,
   listTemplates,
   scaffoldApp,
+  templatesDir,
 } from "./api.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -124,6 +125,26 @@ describe("template chains", () => {
       'Template "nft-mint" cannot be scaffolded for chain "c-chain". It supports: fuji.',
     );
     expect(() => assertChainSupported(nft, "mainnet")).toThrow(/It supports: fuji\./);
+  });
+});
+
+describe("what a template needs set", () => {
+  it("is said by exactly the template that does nothing useful without it", () => {
+    const configure = Object.fromEntries(
+      listTemplates()
+        .filter((t) => t.configure !== undefined)
+        .map((t) => [t.id, t.configure]),
+    );
+    expect(Object.keys(configure)).toEqual(["x402-api"]);
+    // It names a file and a variable the template really has.
+    expect(configure["x402-api"]).toMatch(
+      /^Copy \.env\.example to \.env\.local and set X402_PAY_TO/,
+    );
+    const template = path.join(templatesDir, "x402-api");
+    expect(readFileSync(path.join(template, "env.example"), "utf8")).toMatch(/^X402_PAY_TO=$/m);
+    expect(readFileSync(path.join(template, "lib", "x402.ts"), "utf8")).toContain(
+      'env("X402_PAY_TO")',
+    );
   });
 });
 

@@ -238,7 +238,7 @@ function question(proposal: PaymentProposal, why: string): string {
       : []),
     `Pays: ${usdc(proposal.amount)} to ${proposal.payTo}`,
     `From: ${from}`,
-    "Network fee: none from this wallet; the server pays it when it settles the payment.",
+    "Network fee: none from this wallet; whoever settles the payment for the server pays it.",
     "",
     why,
   ].join("\n");

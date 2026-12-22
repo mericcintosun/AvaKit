@@ -83,6 +83,11 @@ export interface TemplateInfo {
   /** One-time setup command to run before `dev` (e.g. `npm run devnet`), if any. */
   setup?: string;
   /**
+   * What the app needs set before it does its job, in one sentence, if anything:
+   * a next step that is not a command (`x402-api` has to know who is paid).
+   */
+  configure?: string;
+  /**
    * The chains this template can be scaffolded for, from `chains` in its
    * manifest. AvaKit is testnet-first, so a manifest that does not say is
    * Fuji-only: a template has to opt in to mainnet, not out of it.
@@ -131,6 +136,7 @@ export function listTemplates(dir: string = templatesDir): TemplateInfo[] {
         description: manifest.description ?? "",
         contracts: manifest.contracts ?? false,
         ...(manifest.setup ? { setup: manifest.setup } : {}),
+        ...(manifest.configure ? { configure: manifest.configure } : {}),
         chains: chains.length > 0 ? chains : ["fuji"],
         status,
         ...(status === "experimental" && reason ? { statusReason: reason } : {}),

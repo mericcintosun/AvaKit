@@ -73,6 +73,21 @@ describe("the tool surface", () => {
     }
   });
 
+  it("offers every template list_templates returns, in scaffold_app's schema and description", async () => {
+    // A template the enum leaves out is one the server refuses to create while
+    // its own list_templates and get_context tell the agent to ask for it.
+    const { tools } = await mcp.client.listTools();
+    const scaffold = tools.find((tool) => tool.name === "scaffold_app");
+    const options = scaffold?.inputSchema.properties as Record<string, { enum?: string[] }>;
+    const templates = (await mcp.call("list_templates"))
+      .json<{ id: string }[]>()
+      .map((template) => template.id)
+      .sort();
+    expect([...(options.template?.enum ?? [])].sort()).toEqual(templates);
+    const named = /from a template \(([^)]+)\)/.exec(scaffold?.description ?? "")?.[1];
+    expect(named?.split(", ").sort()).toEqual(templates);
+  });
+
   it("tells the model to leave the repository-only `local` option alone", async () => {
     // "Link @avakit/* via workspace" read like an ordinary choice; taken outside
     // the AvaKit monorepo it produces an app whose dependencies cannot install.
@@ -354,13 +369,32 @@ describe("scaffold_app", () => {
   });
 
   it("lists no artifacts, and suggests no deploy, for a template without a contract to deploy", async () => {
-    for (const template of ["minimal", "eerc-token", "token-bridge"]) {
+    for (const template of ["minimal", "eerc-token", "token-bridge", "x402-api"]) {
       const result = await mcp.call("scaffold_app", { name: `app-${template}`, template });
       expect(result.isError, template).toBe(false);
       const created = result.json<Scaffolded>();
       expect(created.artifacts, template).toEqual([]);
       expect(created.nextSteps.join("\n"), template).not.toContain("deploy_contract");
       expect(created.nextSteps.at(-1), template).toBe("npm run dev");
+    }
+  });
+
+  it("says what an app still needs set, before the step that starts it, on either chain", async () => {
+    // Without X402_PAY_TO the paid route answers 503, so an agent that ran only
+    // the commands had an API nobody could pay.
+    for (const chain of ["fuji", "c-chain"]) {
+      const result = await mcp.call("scaffold_app", {
+        name: `paid-${chain}`,
+        template: "x402-api",
+        chain,
+      });
+      expect(result.isError, chain).toBe(false);
+      expect(result.json<Scaffolded>().nextSteps, chain).toEqual([
+        `cd paid-${chain}`,
+        "npm install",
+        "Copy .env.example to .env.local and set X402_PAY_TO in it: the address that receives the USDC (an address, not a key)",
+        "npm run dev",
+      ]);
     }
   });
 
@@ -602,6 +636,12 @@ describe("get_context", () => {
         "`confirm: true` in the call, and `AVAKIT_ALLOW_MAINNET=1` in the server's environment.",
     );
     expect(text).toContain("The session test wallet is never used on mainnet.");
+    // (what a transaction needs is said with the transactions, not under the payments) …
+    const deploying = text.split("## Deploying and calling contracts from this MCP server")[1];
+    const [transactions, payments] = (deploying ?? "").split("## Paying x402 APIs");
+    expect(transactions).toContain('Mainnet (`chain: "c-chain"`) needs all three');
+    expect(transactions).toContain("If the AvaKit faucet refuses");
+    expect(payments?.split("\n## ")[0]).not.toContain("faucet refuses");
     // … and minting is done with write_contract.
     expect(text).toContain(
       "Minting, like every other state-changing call, is done with `write_contract`.",
