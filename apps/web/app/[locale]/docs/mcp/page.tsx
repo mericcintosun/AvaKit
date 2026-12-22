@@ -9,7 +9,7 @@ export const metadata: Metadata = pageMetadata({
   route: "/docs/mcp",
   title: "@avakit/mcp",
   description:
-    "An MCP server so Claude Code and Cursor can scaffold an Avalanche dapp, deploy its contract and mint on the Fuji testnet, and read chain state.",
+    "An MCP server so Claude Code and Cursor can scaffold an Avalanche dapp, deploy its contract and mint on the Fuji testnet, pay x402 APIs in USDC, and read chain state.",
 });
 
 const CONFIG = `{
@@ -79,9 +79,20 @@ const ALLOWLIST_REFUSAL =
 
 const OFFICIAL_FAUCET = "https://build.avax.network/console/primary-network/faucet";
 
-// What the tools that write take and return, for the "Inputs and results"
-// table. These names are the package's contract: an agent (and the end-to-end
-// test) calls the tools by them, so check packages/mcp/src before changing one.
+// An API that asks for x402 payments, to try x402_pay on. No comments in it:
+// zsh, the default shell on macOS, does not take them in a pasted command.
+const PAID_API = `npm create avalanche-app@latest my-api -- --template x402-api --yes
+cd my-api
+cp .env.example .env.local`;
+
+// The prompt the x402-api template's README gives. Its page gives the same one
+// with the chain added.
+const PAY_PROMPT = "Pay http://localhost:3000/api/snapshot with x402 and show me what it returns.";
+
+// What the tools that write or pay take and return, and the ones that report on
+// them, for the "Inputs and results" table. These names are the package's
+// contract: an agent (and the end-to-end test) calls the tools by them, so check
+// packages/mcp/src before changing one.
 const SIGNATURES: { tool: string; takes: string; returns: string }[] = [
   {
     tool: "scaffold_app",
@@ -102,10 +113,22 @@ const SIGNATURES: { tool: string; takes: string; returns: string }[] = [
       "txHash, status, blockNumber, explorerUrl and signer, once the call has succeeded on chain. It is simulated first: a call that would revert comes back as an error and nothing is sent.",
   },
   {
+    tool: "x402_quote",
+    takes: "url",
+    returns:
+      'From 0.5.0: url, paymentRequired and, when the API asks for payment, x402Version, server (its own words) and offers. Each offer has scheme, network, chain, asset, amount (in the smallest unit of the token), price (in USDC), payTo, maxTimeoutSeconds and payable: true when x402_pay supports the offer and it is within AVAKIT_MAX_USDC_PAYMENT, else the reason. A supported offer also has confirmation ("asked" when a person would have to approve it, else "not needed"). The session and day limits, the balance and what mainnet needs are checked only by x402_pay. Sends a GET and signs nothing.',
+  },
+  {
+    tool: "x402_pay",
+    takes: "url, method?, body?, contentType?, maxAmount?, chain?, confirm?",
+    returns:
+      'From 0.5.0: paid, settled, url, chain, amount, payTo, from, wallet ("session" or "env"), settlement (transaction, block and explorerUrl when it settled; why and usableUntil when it did not) and response (the status and contentType the API answered with and, when the status is below 400, its body, at most 20,000 characters).',
+  },
+  {
     tool: "wallet_status",
     takes: "chain?",
     returns:
-      'address, source ("session", "env" or "none"), chain, balanceWei and balanceAvax. Read-only: it never asks the faucet for funds.',
+      'address, source ("session", "env" or "none"), chain, balanceWei, balanceAvax and, from 0.5.0, balanceUsdc. Read-only: it never asks the faucet for funds.',
   },
   {
     tool: "agent_activity",
@@ -131,7 +154,7 @@ const ENVIRONMENT: { name: string; does: string }[] = [
   },
   {
     name: "AVAKIT_ALLOW_MAINNET",
-    does: "Set to 1 to allow mainnet transactions, which also need confirm: true in the call and your own key. Unset, the server is testnet-only.",
+    does: "Set to 1 to allow mainnet transactions and payments, which also need confirm: true in the call and your own key. Unset, the server is testnet-only.",
   },
   {
     name: "AVAKIT_WRITE_ALLOWLIST",
@@ -162,6 +185,26 @@ const ENVIRONMENT: { name: string; does: string }[] = [
     does: "From 0.4.0: above this many AVAX, a person confirms the transaction through your MCP client first. Unset, every mainnet transaction and no Fuji one.",
   },
   {
+    name: "AVAKIT_PAYMENT_HOSTS",
+    does: "From 0.5.0: the hosts x402_quote and x402_pay may contact and pay, comma-separated: api.example.com, *.example.com for every host under a domain, host:port for one port only, or * for any. Unset, port 3000 of this machine only.",
+  },
+  {
+    name: "AVAKIT_MAX_USDC_PAYMENT",
+    does: "From 0.5.0: the most USDC one x402 payment may be. Unset, 0.1; 0 allows none.",
+  },
+  {
+    name: "AVAKIT_MAX_USDC_SESSION",
+    does: "From 0.5.0: the most USDC this server process may pay on a chain while it runs. Unset, no limit of its own.",
+  },
+  {
+    name: "AVAKIT_MAX_USDC_DAY",
+    does: "From 0.5.0: the most USDC one wallet may pay on a chain in a UTC day, counted over this machine's audit logs. Unset, 1.",
+  },
+  {
+    name: "AVAKIT_CONFIRM_USDC_ABOVE",
+    does: "From 0.5.0: above this many USDC, a person confirms the payment through your MCP client first. Unset, every mainnet payment and no Fuji one.",
+  },
+  {
     name: "AVAKIT_AUDIT_DIR",
     does: "From 0.4.0: the folder the audit log is written to, as an absolute path outside your projects. Unset, ~/.avakit/audit.",
   },
@@ -176,7 +219,7 @@ export default function McpDocs() {
     <>
       <DocHeader
         title="@avakit/mcp"
-        lead="An MCP server that lets Claude Code, Cursor and Claude Desktop scaffold an Avalanche dapp, deploy its contract and send contract calls on the Fuji testnet, and read chain state."
+        lead="An MCP server that lets Claude Code, Cursor and Claude Desktop scaffold an Avalanche dapp, deploy its contract and send contract calls on the Fuji testnet, pay x402 APIs in USDC, and read chain state."
       />
 
       <Note>
@@ -318,14 +361,14 @@ export default function McpDocs() {
 
       <H2>Signing on Fuji: the session test wallet</H2>
       <P>
-        <C>deploy_contract</C> and <C>write_contract</C> need a signer. On Fuji, when you have not
-        configured a key, the server makes one for the session:
+        <C>deploy_contract</C>, <C>write_contract</C> and, from 0.5.0, <C>x402_pay</C> need a
+        signer. On Fuji, when you have not configured a key, the server makes one for the session:
       </P>
       <UL>
         <li>
-          A private key is generated in memory the first time a signing tool runs, and it lives only
-          as long as the server process. It is never written to disk, never logged and never
-          returned to the model; tools only ever show its address.
+          A private key is generated in memory the first time it is needed, by a signing tool or by{" "}
+          <C>wallet_status</C>, and it lives only as long as the server process. It is never written
+          to disk, never logged and never returned to the model; tools only ever show its address.
         </li>
         <li>
           It works on Fuji (chain id <C>43113</C>) and nowhere else. Every other chain refuses it.
@@ -341,9 +384,9 @@ export default function McpDocs() {
           your own key.
         </li>
         <li>
-          Every signing result says who signed: <C>signer.source</C> is <C>session</C> for this
-          wallet and <C>env</C> for your own key. <C>wallet_status</C> shows the address and its
-          balance without sending anything.
+          Every signing result says who signed: <C>signer.source</C>, or <C>wallet</C> in the result
+          of <C>x402_pay</C>, is <C>session</C> for this wallet and <C>env</C> for your own key.{" "}
+          <C>wallet_status</C> shows the address and its balance without sending anything.
         </li>
       </UL>
       <P>
@@ -373,9 +416,9 @@ export default function McpDocs() {
         them.
       </Note>
       <P>
-        An agent can be steered by what it reads: a README, an issue, a web page. So the two signing
-        tools are held to two limits that come from the server's environment, which a tool call
-        cannot change:
+        An agent can be steered by what it reads: a README, an issue, a web page. So the two tools
+        that send transactions are held to two limits that come from the server's environment, which
+        a tool call cannot change:
       </P>
       <UL>
         <li>
@@ -450,10 +493,72 @@ export default function McpDocs() {
         has every detail.
       </P>
 
+      <H2>Paying x402 APIs in USDC</H2>
+      <Note>
+        In <C>@avakit/mcp</C> from 0.5.0. Payments have limits of their own, which come from the
+        server's environment like the ones above.
+      </Note>
+      <P>
+        <A href="https://www.x402.org">x402</A> is a way to charge for an HTTP request: the API
+        answers 402 Payment Required with its price, and the client sends the request again with a
+        payment. <C>x402_quote</C> asks for the price and signs nothing. <C>x402_pay</C> pays it in
+        USDC and returns the API's answer. It pays offers in USDC on Avalanche Fuji or the C-Chain
+        that use x402's exact scheme; an API that takes payment only on another chain is refused.
+      </P>
+      <P>
+        A payment is one signature, not a transaction of yours: an authorization to move a fixed
+        amount of USDC to one address, once, within an hour at most. The API, or a facilitator
+        acting for it, settles it on chain and pays the network fee, so your wallet needs USDC but
+        no AVAX. Before it is signed, it is held to:
+      </P>
+      <UL>
+        <li>
+          <strong>The host:</strong> only one that <C>AVAKIT_PAYMENT_HOSTS</C> lists, or port 3000
+          of this machine while it is not set. Any other machine needs https, and redirects are not
+          followed. <C>x402_quote</C> is held to this too.
+        </li>
+        <li>
+          <strong>The amount:</strong> at most <C>AVAKIT_MAX_USDC_PAYMENT</C> USDC, 0.1 while it is
+          not set, and at most the call's own <C>maxAmount</C>.
+        </li>
+        <li>
+          <strong>The session and the day:</strong> at most <C>AVAKIT_MAX_USDC_SESSION</C> for this
+          server process, and at most <C>AVAKIT_MAX_USDC_DAY</C> (1 USDC by default) for one wallet
+          on one chain in a UTC day. A payment counts once it is signed, settled or not.
+        </li>
+        <li>
+          <strong>A person:</strong> above <C>AVAKIT_CONFIRM_USDC_ABOVE</C> USDC, and for every
+          mainnet payment while it is not set, your MCP client asks you to approve it. A client that
+          cannot ask gets a refusal.
+        </li>
+      </UL>
+      <P>
+        <C>settled: true</C> means that <C>@avakit/mcp</C> read the transaction from the chain
+        itself: it succeeded, used this authorization and moved exactly the amount to the address
+        that was paid. Otherwise the result says why, and until when the signature can still be
+        used; while it can, a second payment to the same address for the same URL, whatever its
+        query, is refused.
+      </P>
+      <P>
+        To try it for free on Fuji, make an API of your own from the <C>x402-api</C> template:
+      </P>
+      <CodeBlock code={PAID_API} prefix="$" />
+      <P>
+        Set <C>X402_PAY_TO</C> in <C>.env.local</C> to the address to be paid, and run{" "}
+        <C>npm run dev</C>. Send test USDC from{" "}
+        <A href="https://faucet.circle.com">faucet.circle.com</A> (choose Avalanche Fuji) to the
+        address your agent's <C>wallet_status</C> shows, and ask in the same session: “{PAY_PROMPT}”
+        A request costs 0.001 USDC. The{" "}
+        <A href="https://github.com/mericcintosun/AvaKit/tree/main/packages/mcp#paying-x402-apis-in-usdc">
+          package README
+        </A>{" "}
+        has every detail.
+      </P>
+
       <H2>Mainnet</H2>
       <P>
-        Everything targets Fuji unless told otherwise. A mainnet transaction (
-        <C>chain: "c-chain"</C>), whether a deploy or a contract call, needs three things, and the
+        Everything targets Fuji unless told otherwise. On mainnet (<C>chain: "c-chain"</C>) a
+        deploy, a contract call and, from 0.5.0, an x402 payment each need three things, and the
         tool refuses unless all of them are there:
       </P>
       <UL>
@@ -478,10 +583,12 @@ export default function McpDocs() {
       <P>
         Leave <C>AVAKIT_ALLOW_MAINNET</C> unset for everyday work: Fuji needs none of this, and a
         mainnet call then fails with a message that names the variable. A mainnet transaction spends
-        real AVAX from that key, so give it a dedicated key that holds only what the work needs.{" "}
-        <C>write_contract</C> never sends AVAX with a mainnet call, and from 0.3.0 it is held to the
-        write limits there as on Fuji. From 0.4.0 you also confirm every mainnet transaction in your
-        MCP client before it is signed, unless <C>AVAKIT_CONFIRM_ABOVE</C> says otherwise.
+        real AVAX from that key, and an x402 payment real USDC, so give it a dedicated key that
+        holds only what the work needs. <C>write_contract</C> never sends AVAX with a mainnet call,
+        and from 0.3.0 it is held to the write limits there as on Fuji. From 0.4.0 you also confirm
+        every mainnet transaction in your MCP client before it is signed, unless{" "}
+        <C>AVAKIT_CONFIRM_ABOVE</C> says otherwise, and from 0.5.0 every mainnet payment, unless{" "}
+        <C>AVAKIT_CONFIRM_USDC_ABOVE</C> does.
       </P>
 
       <H2>Where projects are created</H2>
@@ -522,8 +629,8 @@ export default function McpDocs() {
       <P>
         Avalanche's official MCP server is read-only: it looks up documentation and on-chain data
         and never signs a transaction. <C>@avakit/mcp</C> also changes things. It writes a project
-        to your disk and, on the Fuji testnet, deploys contracts and sends contract calls, behind
-        the gates described above. The two do different jobs and can be used together.
+        to your disk and, on the Fuji testnet, deploys contracts, sends contract calls and pays x402
+        APIs, behind the gates described above. The two do different jobs and can be used together.
       </P>
 
       <NextLinks

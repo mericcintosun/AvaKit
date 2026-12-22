@@ -177,6 +177,8 @@ const MCP_TOOL_NAMES = [
   "estimate_gas",
   "deploy_contract",
   "write_contract",
+  "x402_quote",
+  "x402_pay",
   "wallet_status",
   "agent_activity",
   "get_context",
@@ -215,7 +217,7 @@ type Strings = {
   features: { title: string; body: string }[];
   // How AvaKit relates to the official Avalanche tools. Every cell is a
   // statement about a product, so each one has to be checked when it changes;
-  // `note` carries the date they were last checked.
+  // `note` carries the date the official tools were last checked.
   differentiation: {
     eyebrow: string;
     title: string;
@@ -362,7 +364,7 @@ const EN: Strings = {
   features: [
     {
       title: "Start instantly",
-      body: "In the Fuji templates the first choice is Start instantly: a temporary wallet that is created in the browser and funded from AvaKit's shared faucet, so a first transaction needs no extension, seed phrase or account. Social login (Web3Auth) and browser wallets (Core, MetaMask) are one click away, and their keys stay with the wallet provider.",
+      body: "In the Fuji dapps the first choice is Start instantly: a temporary wallet that is created in the browser and funded from AvaKit's shared faucet, so a first transaction needs no extension, seed phrase or account. Social login (Web3Auth) and browser wallets (Core, MetaMask) are one click away, and their keys stay with the wallet provider.",
     },
     {
       title: "AI-native by default",
@@ -389,7 +391,7 @@ const EN: Strings = {
     eyebrow: "In context",
     title: "Next to the official tools",
     lead: "Ava Labs' Builder Hub covers a lot: Studio, a hosted prompt-to-contract flow in the Console; a read-only MCP server; and the Fuji faucet. AvaKit is the local, open-source counterpart: it lives in your own folder and your own coding agent, and needs no account for a first Fuji transaction.",
-    note: "Checked on 2026-11-18. The official tools change quickly; build.avax.network has their current state.",
+    note: "The official tools were last checked on 2026-11-18. They change quickly; build.avax.network has their current state.",
     topic: "Topic",
     columns: ["AvaKit", "Official Avalanche tools (Builder Hub)"],
     rows: [
@@ -410,14 +412,14 @@ const EN: Strings = {
       {
         label: "MCP server for coding agents",
         cells: [
-          "Reads, and on the Fuji testnet also writes: it deploys a contract and sends a contract call, behind explicit gates.",
+          "Reads, and on the Fuji testnet also writes: it deploys a contract, sends a contract call and pays an x402 API in USDC, behind explicit gates.",
           "Read-only: it looks up documentation and on-chain data and never signs.",
         ],
       },
       {
         label: "Mainnet",
         cells: [
-          "A separate, guarded step. Only the minimal template scaffolds for C-Chain, and the MCP server needs your own key and two opt-ins.",
+          "A separate, guarded step. Only the minimal and x402-api templates scaffold for C-Chain, and the MCP server needs your own key and two opt-ins.",
           "A gated promotion step inside Studio.",
         ],
       },
@@ -480,7 +482,7 @@ const EN: Strings = {
   templatesSection: {
     eyebrow: "Templates",
     title: "Start from a working example",
-    lead: "Working example apps with a wallet chooser and AI context files included.",
+    lead: "Working example apps with AI context files included, and a wallet chooser in every dapp.",
     all: "All templates",
   },
   templatesPage: {
@@ -505,7 +507,7 @@ const EN: Strings = {
       highlights: [
         "Temporary wallet, social login, browser wallet",
         "Balance + first transaction",
-        "The one template that also scaffolds for C-Chain mainnet",
+        "Also scaffolds for C-Chain mainnet",
       ],
     },
     {
@@ -621,8 +623,10 @@ const EN: Strings = {
       "Estimate gas for a call before you send it.",
       "Deploy a compiled contract, from an artifact file or from bytecode. On Fuji it signs with a built-in test wallet; mainnet needs your own key, two explicit opt-ins and your confirmation of each transaction.",
       "Send a contract call such as mint. It is simulated first, and the same Fuji test wallet and mainnet gates apply.",
-      "Show which wallet the server would sign with on a chain, and its balance.",
-      "Show what the signing tools did, from a hash-chained audit log on your machine: every transaction refused, confirmed, signed or mined, what each wallet spent, and the limits in force.",
+      "Ask an x402 API what a request costs. It signs nothing and pays nothing.",
+      "Pay an x402 API in USDC, within the server's limits, and check on chain that the payment settled. The same Fuji test wallet and mainnet gates apply.",
+      "Show which wallet the server would sign with on a chain, and its balance in AVAX and USDC.",
+      "Show what the signing tools did, from a hash-chained audit log on your machine: every transaction and payment refused, confirmed, signed, mined or settled, what each wallet spent, and the limits in force.",
       "AvaKit + Avalanche coding context and doc links.",
     ],
     cta: "Set up the MCP server",
@@ -636,7 +640,7 @@ const EN: Strings = {
     items: [
       {
         q: "Do my users need a seed phrase?",
-        a: "No. The Fuji templates offer social login (Google, Apple or email through Web3Auth), and every template works with browser wallets such as Core and MetaMask; those keys stay with the wallet provider and never pass through AvaKit. For trying things out there is also a temporary wallet with no seed phrase, extension or account. It is testnet-only and, by design, keeps a throwaway key in the browser's storage.",
+        a: "No. The Fuji dapps offer social login (Google, Apple or email through Web3Auth), and every dapp template works with browser wallets such as Core and MetaMask; those keys stay with the wallet provider and never pass through AvaKit. For trying things out there is also a temporary wallet with no seed phrase, extension or account. It is testnet-only and, by design, keeps a throwaway key in the browser's storage.",
       },
       {
         q: "Is it locked to a specific wallet or provider?",
@@ -644,11 +648,11 @@ const EN: Strings = {
       },
       {
         q: "What chains are supported?",
-        a: "Avalanche Fuji (testnet, the default), C-Chain (mainnet, opt-in), and any custom EVM L1 through defineChain. The scaffolder wires Fuji by default; only the minimal template can be scaffolded for C-Chain, and three templates run on a local devnet.",
+        a: "Avalanche Fuji (testnet, the default), C-Chain (mainnet, opt-in), and any custom EVM L1 through defineChain. The scaffolder wires Fuji by default; only the minimal and x402-api templates can be scaffolded for C-Chain, and three templates run on a local devnet.",
       },
       {
         q: "How is it 'AI-native'?",
-        a: "Every scaffolded app ships CLAUDE.md, llms.txt and .cursor rules, and @avakit/mcp lets Claude Code or Cursor scaffold an app, deploy its contract, send a contract call such as mint, and read chain state. On Fuji the server signs with a temporary test wallet; mainnet needs your own key, two explicit opt-ins and your confirmation of each transaction.",
+        a: "Every scaffolded app ships CLAUDE.md, llms.txt and .cursor rules, and @avakit/mcp lets Claude Code or Cursor scaffold an app, deploy its contract, send a contract call such as mint, pay an x402 API in USDC, and read chain state. On Fuji the server signs with a temporary test wallet; mainnet needs your own key, two explicit opt-ins and your confirmation of each transaction or payment.",
       },
       {
         q: "Is it production-ready?",
@@ -760,7 +764,7 @@ const TR: Strings = {
   features: [
     {
       title: "Hemen başla",
-      body: "Fuji şablonlarında ilk seçenek Start instantly'dir: tarayıcıda oluşturulan ve AvaKit'in paylaşımlı faucet'inden fonlanan geçici bir cüzdan. İlk işlem için eklenti, seed phrase ya da hesap gerekmez. Sosyal giriş (Web3Auth) ve tarayıcı cüzdanları (Core, MetaMask) bir tık uzakta; onların anahtarları cüzdan sağlayıcısında kalır.",
+      body: "Fuji dapp'lerinde ilk seçenek Start instantly'dir: tarayıcıda oluşturulan ve AvaKit'in paylaşımlı faucet'inden fonlanan geçici bir cüzdan. İlk işlem için eklenti, seed phrase ya da hesap gerekmez. Sosyal giriş (Web3Auth) ve tarayıcı cüzdanları (Core, MetaMask) bir tık uzakta; onların anahtarları cüzdan sağlayıcısında kalır.",
     },
     {
       title: "Varsayılan olarak AI-native",
@@ -787,7 +791,7 @@ const TR: Strings = {
     eyebrow: "Bağlam",
     title: "Resmi araçların yanında",
     lead: "Ava Labs'in Builder Hub'ı çok şeyi kapsıyor: Console içindeki Studio (barındırılan bir prompt'tan-kontrata akışı), salt-okunur bir MCP sunucusu ve Fuji faucet'i. AvaKit bunların yerel, açık kaynak karşılığıdır: kendi klasöründe ve kendi kodlama ajanında yaşar, ilk Fuji işlemi için hesap istemez.",
-    note: "2026-11-18'de kontrol edildi. Resmi araçlar hızlı değişiyor; güncel durumları build.avax.network'te.",
+    note: "Resmi araçlar en son 2026-11-18'de kontrol edildi. Hızlı değişiyorlar; güncel durumları build.avax.network'te.",
     topic: "Konu",
     // No "(Builder Hub)" here, unlike the English header: the table header is
     // upper-cased by CSS, and under lang="tr" that turns the i in an English
@@ -811,14 +815,14 @@ const TR: Strings = {
       {
         label: "Kodlama ajanları için MCP sunucusu",
         cells: [
-          "Okur; Fuji testnet'te yazar da: açık onay kapılarının arkasında kontrat deploy eder ve kontrat çağrısı gönderir.",
+          "Okur; Fuji testnet'te yazar da: açık onay kapılarının arkasında kontrat deploy eder, kontrat çağrısı gönderir ve bir x402 API'sine USDC ile ödeme yapar.",
           "Salt-okunur: dokümanlara ve zincir verisine bakar, asla imzalamaz.",
         ],
       },
       {
         label: "Mainnet",
         cells: [
-          "Ayrı, korumalı bir adım. Yalnızca minimal şablonu C-Chain için scaffold edilir; MCP sunucusu kendi anahtarını ve iki ayrı onayı ister.",
+          "Ayrı, korumalı bir adım. Yalnızca minimal ve x402-api şablonları C-Chain için scaffold edilir; MCP sunucusu kendi anahtarını ve iki ayrı onayı ister.",
           "Studio içinde, onaya bağlı bir mainnet'e taşıma adımı.",
         ],
       },
@@ -878,7 +882,7 @@ const TR: Strings = {
   templatesSection: {
     eyebrow: "Şablonlar",
     title: "Çalışan bir örnekten başla",
-    lead: "Cüzdan seçicisi ve AI bağlam dosyalarıyla gelen, çalışan örnek uygulamalar.",
+    lead: "AI bağlam dosyalarıyla gelen, çalışan örnek uygulamalar; her dapp'te bir cüzdan seçici de vardır.",
     all: "Tüm şablonlar",
   },
   templatesPage: {
@@ -902,7 +906,7 @@ const TR: Strings = {
       highlights: [
         "Geçici cüzdan, sosyal giriş, tarayıcı cüzdanı",
         "Bakiye + ilk işlem",
-        "C-Chain mainnet için de scaffold edilebilen tek şablon",
+        "C-Chain mainnet için de scaffold edilebilir",
       ],
     },
     {
@@ -1018,8 +1022,10 @@ const TR: Strings = {
       "Göndermeden önce bir çağrının gazını tahmin eder.",
       "Derlenmiş bir kontratı, bir artifact dosyasından veya bytecode'dan deploy eder. Fuji'de gömülü test cüzdanıyla imzalar; mainnet kendi anahtarını, iki ayrı açık izni ve her işlem için senin onayını ister.",
       "Mint gibi bir kontrat çağrısı gönderir. Önce simüle edilir; aynı Fuji test cüzdanı ve aynı mainnet kapıları geçerlidir.",
-      "Sunucunun bir zincirde hangi cüzdanla imzalayacağını ve o cüzdanın bakiyesini gösterir.",
-      "İmzalayan araçların ne yaptığını makinendeki hash zincirli denetim kaydından gösterir: reddedilen, onaylanan, imzalanan ve bloğa giren her işlemi, her cüzdanın harcadığını ve geçerli sınırları.",
+      "Bir x402 API'sine bir isteğin fiyatını sorar. Hiçbir şey imzalamaz, ödeme yapmaz.",
+      "Bir x402 API'sine, sunucunun sınırları içinde USDC ile ödeme yapar ve ödemenin zincire yazıldığını kontrol eder. Aynı Fuji test cüzdanı ve aynı mainnet kapıları geçerlidir.",
+      "Sunucunun bir zincirde hangi cüzdanla imzalayacağını ve o cüzdanın AVAX ve USDC bakiyesini gösterir.",
+      "İmzalayan araçların ne yaptığını makinendeki hash zincirli denetim kaydından gösterir: reddedilen, onaylanan, imzalanan ve zincire yazılan her işlemi ve ödemeyi, her cüzdanın harcadığını ve geçerli sınırları.",
       "AvaKit + Avalanche kodlama bağlamı ve doküman linkleri.",
     ],
     cta: "MCP sunucusunu kur",
@@ -1033,7 +1039,7 @@ const TR: Strings = {
     items: [
       {
         q: "Kullanıcılarımın seed phrase'e ihtiyacı var mı?",
-        a: "Hayır. Fuji şablonları sosyal giriş (Web3Auth üzerinden Google, Apple veya e-posta) sunar; her şablon Core, MetaMask gibi tarayıcı cüzdanlarıyla da çalışır. Bu anahtarlar cüzdan sağlayıcısında kalır ve AvaKit'ten asla geçmez. Denemek için bir de geçici cüzdan var: seed phrase, eklenti ya da hesap istemez. Yalnızca testnet içindir ve, bilerek, tarayıcının depolamasında tek kullanımlık bir anahtar tutar.",
+        a: "Hayır. Fuji dapp'leri sosyal giriş (Web3Auth üzerinden Google, Apple veya e-posta) sunar; her dapp şablonu Core, MetaMask gibi tarayıcı cüzdanlarıyla da çalışır. Bu anahtarlar cüzdan sağlayıcısında kalır ve AvaKit'ten asla geçmez. Denemek için bir de geçici cüzdan var: seed phrase, eklenti ya da hesap istemez. Yalnızca testnet içindir ve, bilerek, tarayıcının depolamasında tek kullanımlık bir anahtar tutar.",
       },
       {
         q: "Belirli bir cüzdana veya sağlayıcıya kilitli mi?",
@@ -1041,11 +1047,11 @@ const TR: Strings = {
       },
       {
         q: "Hangi zincirler destekleniyor?",
-        a: "Avalanche Fuji (testnet, varsayılan), C-Chain (mainnet, isteğe bağlı) ve defineChain ile herhangi bir özel EVM L1. Scaffolder varsayılan olarak Fuji'yi bağlar; yalnızca minimal şablonu C-Chain için scaffold edilebilir, üç şablon ise yerel bir devnet'te çalışır.",
+        a: "Avalanche Fuji (testnet, varsayılan), C-Chain (mainnet, isteğe bağlı) ve defineChain ile herhangi bir özel EVM L1. Scaffolder varsayılan olarak Fuji'yi bağlar; yalnızca minimal ve x402-api şablonları C-Chain için scaffold edilebilir, üç şablon ise yerel bir devnet'te çalışır.",
       },
       {
         q: "Nasıl 'AI-native'?",
-        a: "Scaffold edilen her uygulama CLAUDE.md, llms.txt ve .cursor kurallarıyla gelir; @avakit/mcp, Claude Code veya Cursor'ın bir uygulama scaffold etmesini, kontratını deploy etmesini, mint gibi bir kontrat çağrısı göndermesini ve zincir durumunu okumasını sağlar. Sunucu Fuji'de geçici bir test cüzdanıyla imzalar; mainnet kendi anahtarını, iki ayrı açık izni ve her işlem için senin onayını ister.",
+        a: "Scaffold edilen her uygulama CLAUDE.md, llms.txt ve .cursor kurallarıyla gelir; @avakit/mcp, Claude Code veya Cursor'ın bir uygulama scaffold etmesini, kontratını deploy etmesini, mint gibi bir kontrat çağrısı göndermesini, bir x402 API'sine USDC ile ödeme yapmasını ve zincir durumunu okumasını sağlar. Sunucu Fuji'de geçici bir test cüzdanıyla imzalar; mainnet kendi anahtarını, iki ayrı açık izni ve her işlem ya da ödeme için senin onayını ister.",
       },
       {
         q: "Üretime hazır mı?",

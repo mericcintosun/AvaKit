@@ -10,7 +10,7 @@ export const metadata: Metadata = pageMetadata({
   route: "/docs/cli",
   title: "create-avalanche-app",
   description:
-    "Scaffold an Avalanche dapp with one command: nine templates, a wallet chooser, and AI context files.",
+    "Scaffold an Avalanche app with one command: nine templates, AI context files, and a wallet chooser in every dapp.",
 });
 
 const OFFICIAL_FAUCET = "https://build.avax.network/console/primary-network/faucet";
@@ -22,7 +22,7 @@ export default function CliDocs() {
     <>
       <DocHeader
         title="create-avalanche-app"
-        lead="Scaffold an Avalanche dapp with one command: a wallet chooser that starts with a temporary test wallet, a bundled contract where the template has one, and AI context files."
+        lead="Scaffold an Avalanche app with one command: AI context files, a wallet chooser that starts with a temporary test wallet in every dapp, and a bundled contract where the template has one."
       />
 
       <H2>Requirements</H2>
@@ -52,10 +52,11 @@ export default function CliDocs() {
       <P>Every generated app ships with:</P>
       <UL>
         <li>
-          A wallet chooser from <C>@avakit/react</C>. The Fuji templates offer three ways in:{" "}
-          <strong>Start instantly</strong> (a temporary wallet that needs no setup), social login,
-          and browser wallets such as Core and MetaMask. The local-devnet templates offer the
-          temporary wallet and browser wallets. There is no wallet choice at scaffold time.
+          A wallet chooser from <C>@avakit/react</C>, except in <C>x402-api</C>, an API that
+          connects no wallet. The Fuji dapps offer three ways in: <strong>Start instantly</strong>{" "}
+          (a temporary wallet that needs no setup), social login, and browser wallets such as Core
+          and MetaMask. The local-devnet templates offer the temporary wallet and browser wallets.
+          There is no wallet choice at scaffold time.
         </li>
         <li>shadcn/ui with dark/light wired from day one</li>
         <li>A contract with bundled bytecode, where the template has one</li>
@@ -112,7 +113,11 @@ export default function CliDocs() {
                 </td>
                 <td className="px-4 py-2">{t.mainnet ? "Yes (mainnet)" : "No"}</td>
                 <td className="px-4 py-2">
-                  {t.runsOn === "devnet" ? "Avalanche CLI, a Unix-like shell" : "Nothing else"}
+                  {t.runsOn === "devnet"
+                    ? "Avalanche CLI, a Unix-like shell"
+                    : t.id === "x402-api"
+                      ? "An address to receive the USDC"
+                      : "Nothing else"}
                 </td>
               </tr>
             ))}
@@ -121,8 +126,9 @@ export default function CliDocs() {
       </div>
       <UL>
         <li>
-          <C>minimal</C> is the only template that can be scaffolded for C-Chain mainnet. Mainnet is
-          always something you ask for explicitly; nothing defaults to it.
+          <C>minimal</C> and, from <C>create-avalanche-app</C> 0.6.0, <C>x402-api</C> are the only
+          templates that can be scaffolded for C-Chain mainnet, where <C>x402-api</C> is paid in
+          real USDC. Mainnet is always something you ask for explicitly; nothing defaults to it.
         </li>
         <li>
           <C>nft-mint</C>, <C>token-gated-app</C> and <C>erc20-token</C> deploy a contract from the
@@ -140,7 +146,7 @@ export default function CliDocs() {
 
       <H2>Your first transaction on Fuji</H2>
       <P>
-        In the five Fuji templates the first choice is <strong>Start instantly</strong>: a temporary
+        In the five Fuji dapps the first choice is <strong>Start instantly</strong>: a temporary
         wallet created in your browser when you pick it. The app then funds it from AvaKit's shared
         faucet, so you can deploy and mint without creating an account anywhere.
       </P>
@@ -167,12 +173,17 @@ export default function CliDocs() {
       </UL>
 
       <H2>Next steps</H2>
-      <P>The CLI prints the exact next steps for your choices. Two things vary:</P>
+      <P>The CLI prints the exact next steps for your choices. Three things vary:</P>
       <UL>
         <li>
           Social login works on <C>http://localhost:3000</C> via a bundled demo key (no other port),
           so there is nothing to set up to try it. Only your own deployment needs a client id — then
           copy <C>.env.example</C> to <C>.env.local</C> and add it.
+        </li>
+        <li>
+          An <C>x402-api</C> app runs as it is, but its paid route answers 503 until it knows who is
+          paid: copy <C>.env.example</C> to <C>.env.local</C> and set <C>X402_PAY_TO</C> to the
+          address that receives the USDC.
         </li>
         <li>
           The <C>icm-messenger</C>, <C>l1-launch</C>, and <C>token-bridge</C> templates run a local
