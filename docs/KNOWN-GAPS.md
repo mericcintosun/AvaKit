@@ -187,18 +187,19 @@ deployed commit.
 13. **Scaffolded apps carry an npm 10 workaround.** *Medium.* `@web3auth/modal` lists vitest
     among its runtime dependencies, and the peer dependencies that brings in make npm 10, the
     npm of Node.js 22, crash with "Cannot read properties of null (reading 'edgesOut')".
-    Every template therefore ships an `.npmrc` with `legacy-peer-deps=true`, which also stops
-    npm from checking the app's other peer dependencies.
-    - Evidence: line 7 of every template's `npmrc`;
-      `.github/workflows/web3auth-npm10-check.yml`, which each Monday scaffolds every
-      template, takes the workaround out, moves `@web3auth/modal` to its latest release and
-      installs the app with npm 10, and opens an issue labelled `web3auth-workaround` once
-      every install passes.
+    The five templates with social login therefore ship an `.npmrc` with
+    `legacy-peer-deps=true`, which also stops npm from checking the app's other peer
+    dependencies. The other four do not install the SDK.
+    - Evidence: line 7 of those templates' `npmrc`;
+      `.github/workflows/web3auth-npm10-check.yml`, which each Monday scaffolds them, takes
+      the workaround out, moves `@web3auth/modal` to its latest release and installs the app
+      with npm 10, and opens an issue labelled `web3auth-workaround` once every install
+      passes.
     - Closes when: that issue opens. Follow its checklist, which removes the templates'
       `npmrc`, this entry and the workflow.
 14. **`pnpm audit` reports three advisories below high.** *Low.* `uuid` (moderate,
     GHSA-w5hq-g745-h8pq) and `elliptic` (low, GHSA-848j-6mx2-7j84, no patched release) come
-    in through `@web3auth/modal`, which every scaffolded app installs. `esbuild` (low,
+    in through `@web3auth/modal`, which every app with social login installs. `esbuild` (low,
     GHSA-g7r4-m6w7-qqqr, its dev server on Windows) comes in through `tsup`, at build time
     only. CI fails only on high or critical. The Workers' lockfiles have none.
     - Evidence: `pnpm audit`; `npm audit` in `services/faucet` and `services/telemetry`.

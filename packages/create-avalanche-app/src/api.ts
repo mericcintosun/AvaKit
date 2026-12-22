@@ -11,8 +11,8 @@ import type { PackageManager } from "./pm.js";
 import { scaffold } from "./scaffold.js";
 import { writeYarnFiles } from "./yarn.js";
 
-/** Web3Auth Modal SDK version. Added to every app — templates always wire the
- * social-login adapter (see the addDependency call below). */
+/** Web3Auth Modal SDK version, added to the apps that wire the social login
+ * adapter (see scaffoldApp). */
 const WEB3AUTH_MODAL_VERSION = "11.4.3";
 
 /**
@@ -250,17 +250,17 @@ export async function scaffoldApp(opts: ScaffoldAppOptions): Promise<ScaffoldApp
   try {
     const files = await scaffold({ templateDir, targetDir: opts.targetDir, replacements });
 
-    // Every template's `providers.tsx` registers all three adapters — burner,
-    // injected, and web3auth — so @web3auth/modal (an optional peer of
-    // @avakit/core) is always needed at runtime. `web3authAdapter.isAvailable()`
-    // is `Boolean(clientId)` against the templates' inlined demo id, so the Social
-    // login button always renders enabled; not installing the SDK it dynamic-imports
-    // meant it threw on click. Install what the code imports.
-    addDependency(
-      path.join(opts.targetDir, "package.json"),
-      "@web3auth/modal",
-      WEB3AUTH_MODAL_VERSION,
-    );
+    // Install what the code imports. An app that wires the social login adapter
+    // needs @web3auth/modal, an optional peer of @avakit/core that the adapter
+    // imports on click: its button is enabled whether the SDK is there or not. The
+    // SDK is large, so an app that does not wire the adapter does not get it.
+    if (wiresSocialLogin(opts.targetDir)) {
+      addDependency(
+        path.join(opts.targetDir, "package.json"),
+        "@web3auth/modal",
+        WEB3AUTH_MODAL_VERSION,
+      );
+    }
 
     if (opts.packageManager === "yarn") files.push(...writeYarnFiles(opts.targetDir));
 
@@ -295,6 +295,12 @@ function targetState(target: string): "missing" | "empty" | "occupied" {
     // Not a directory, or not one we can read: nothing of ours to tidy up later.
     return "occupied";
   }
+}
+
+/** Whether the app registers the Web3Auth adapter, which every template would do in this file. */
+function wiresSocialLogin(appDir: string): boolean {
+  const providers = path.join(appDir, "app", "providers.tsx");
+  return existsSync(providers) && readFileSync(providers, "utf8").includes("@avakit/core/web3auth");
 }
 
 function addDependency(pkgPath: string, name: string, version: string): void {

@@ -351,13 +351,18 @@ describe("scaffoldApp version pins", () => {
     expect(deps["@avakit/react"]).toBe("workspace:*");
   });
 
-  it("always installs @web3auth/modal, since every template wires the social adapter", async () => {
+  it("installs @web3auth/modal in the apps that wire social login, and in no other", async () => {
+    const withLogin = ["eerc-token", "erc20-token", "minimal", "nft-mint", "token-gated-app"];
     for (const template of listTemplates()) {
       const target = path.join(dir, template.id);
       await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
       const deps = scaffoldedPackage(target).dependencies;
-      // An exact version, not a range: this SDK is pinned on purpose.
-      expect(deps["@web3auth/modal"], template.id).toMatch(/^\d+\.\d+\.\d+$/);
+      if (withLogin.includes(template.id)) {
+        // An exact version, not a range: this SDK is pinned on purpose.
+        expect(deps["@web3auth/modal"], template.id).toMatch(/^\d+\.\d+\.\d+$/);
+      } else {
+        expect(deps, template.id).not.toHaveProperty("@web3auth/modal");
+      }
       // Inserted in place, so the dependency list stays sorted.
       expect(Object.keys(deps), template.id).toEqual(
         [...Object.keys(deps)].sort((a, b) => a.localeCompare(b)),
@@ -373,7 +378,7 @@ describe("scaffoldApp output", () => {
     for (const template of listTemplates()) {
       const target = path.join(dir, template.id);
       await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
-      for (const restored of [".gitignore", ".env.example", ".npmrc", ".cursor/rules/avakit.mdc"]) {
+      for (const restored of [".gitignore", ".env.example", ".cursor/rules/avakit.mdc"]) {
         expect(existsSync(path.join(target, restored)), `${template.id} ${restored}`).toBe(true);
       }
       for (const undotted of ["gitignore", "env.example", "npmrc", "cursor"]) {
@@ -382,15 +387,19 @@ describe("scaffoldApp output", () => {
     }
   });
 
-  it("gives every app the .npmrc that lets npm 10 install it", async () => {
-    // @web3auth/modal, which every app gets, depends on vitest, and the peer set
-    // that pulls in stops npm 10 (Node.js 22's npm) with "Cannot read properties
-    // of null (reading 'edgesOut')" unless peer resolution is left out.
+  it("gives the apps with the social login SDK, and no other, the .npmrc that lets npm 10 install it", async () => {
+    // @web3auth/modal depends on vitest, and the peer set that pulls in stops
+    // npm 10 (Node.js 22's npm) with "Cannot read properties of null (reading
+    // 'edgesOut')" unless peer resolution is left out.
     for (const template of listTemplates()) {
       const target = path.join(dir, `${template.id}-npmrc`);
       await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
-      const npmrc = readFileSync(path.join(target, ".npmrc"), "utf8");
-      expect(npmrc, template.id).toMatch(/^legacy-peer-deps=true$/m);
+      const npmrc = path.join(target, ".npmrc");
+      const hasSdk = "@web3auth/modal" in scaffoldedPackage(target).dependencies;
+      expect(existsSync(npmrc), template.id).toBe(hasSdk);
+      if (hasSdk) {
+        expect(readFileSync(npmrc, "utf8"), template.id).toMatch(/^legacy-peer-deps=true$/m);
+      }
     }
   });
 
