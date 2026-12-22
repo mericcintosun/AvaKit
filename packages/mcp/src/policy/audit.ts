@@ -35,7 +35,14 @@
  */
 
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  truncateSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PolicyRefusal } from "../errors.js";
@@ -201,7 +208,18 @@ export class AuditLog {
     };
     const entry: AuditEntry = { ...unhashed, hash: hashOf(unhashed) };
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    const size = statSync(this.file, { throwIfNoEntry: false })?.size ?? 0;
+    try {
+      appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    } catch (error) {
+      // A full disk can leave half a line, which the next entry would be glued to.
+      try {
+        truncateSync(this.file, size);
+      } catch {
+        // Nothing was written.
+      }
+      throw error;
+    }
     this.written.push(entry);
     return entry;
   }
@@ -281,28 +299,35 @@ export interface OtherFile {
   entries: AuditEntry[];
 }
 
+/** What `read` reads of the audit log, or undefined when it is not there. */
+function readIfThere<T>(what: string, read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw new PolicyRefusal(
+      `The audit log ${what} cannot be read (${code ?? "unknown error"}), so the signing tools ` +
+        "cannot tell what was spent today and sign nothing until the person running the server makes " +
+        "it readable or moves it away. Nothing was signed or sent.",
+      "audit_unreadable",
+    );
+  }
+}
+
 /**
- * The other audit files in `dir` (not `except`). Files that cannot be read are
- * skipped: they are other processes' records, and an unreadable one says
- * nothing this server could count.
+ * The other audit files in `dir` (not `except`). They are other processes'
+ * records of what the day's limits count, so one that is there and cannot be
+ * read is refused, not skipped.
  */
 export function otherFiles(dir: string, except: string): OtherFile[] {
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
+  const names = readIfThere(`folder ${dir}`, () => readdirSync(dir)) ?? [];
   const files: OtherFile[] = [];
   for (const name of names) {
     const file = path.join(dir, name);
     if (!name.endsWith(".jsonl") || file === except) continue;
-    let text: string;
-    try {
-      text = readFileSync(file, "utf8");
-    } catch {
-      continue;
-    }
+    const text = readIfThere(`file ${file}`, () => readFileSync(file, "utf8"));
+    if (text === undefined) continue; // Deleted since the folder was listed.
     const checked = verifyAudit(text);
     if (checked.ok) {
       files.push({ name, entries: checked.entries });

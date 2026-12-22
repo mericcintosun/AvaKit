@@ -292,6 +292,11 @@ export class FakeNode {
     return hash;
   }
 
+  /** Mine `count` empty blocks. */
+  mine(count: number): void {
+    this.block += BigInt(count);
+  }
+
   private readonly revertedSettlements = new Set<Hex>();
 
   /** Answer `method` with this handler: return the result, or throw an `RpcFailure`. */
@@ -466,6 +471,14 @@ export class FakeNode {
   private logsMatching(filter: LogFilter): RpcLog[] {
     const from = filter.fromBlock ? BigInt(filter.fromBlock) : 0n;
     const to = filter.toBlock && filter.toBlock !== "latest" ? BigInt(filter.toBlock) : this.block;
+    // What api.avax-test.network and api.avax.network answer to more than 100 blocks.
+    if (to - from >= 100n) {
+      throw {
+        code: -32602,
+        message:
+          "block range too large: total block range in this request exceeds the maximum of 100 blocks",
+      };
+    }
     const found: RpcLog[] = [];
     for (const entry of this.mined.values()) {
       if (!entry.logs || entry.block < from || entry.block > to) continue;

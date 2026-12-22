@@ -61,6 +61,8 @@ import {
 
 const NOTHING_PAID = "Nothing was signed or paid.";
 const ONLY_THE_OPERATOR = "Only the person running the server can change it.";
+/** The rule of the refusal that says an earlier payment for the same thing settled after all. */
+const SETTLED_SINCE = "settled_since";
 /** The longest description of a resource shown in a person's question. */
 const MAX_DESCRIPTION = 300;
 
@@ -270,26 +272,38 @@ export function assertPaymentNotCancelled(
 }
 
 /**
- * Decide whether `proposal` may be signed. Returns when it may; throws a
- * `PolicyRefusal`, already in the audit log, when it may not.
+ * Hold `proposal` to the limits. Returns the amount above which a person is
+ * asked, or undefined when nobody is; throws a `PolicyRefusal`, already in the
+ * audit log, when a limit refuses it.
  */
-export async function authorizePayment(proposal: PaymentProposal, call: Call = {}): Promise<void> {
+export function assertWithinLimits(proposal: PaymentProposal): bigint | undefined {
   const { chain } = proposal;
-  const fields = describedPayment(proposal);
-  let threshold: bigint | undefined;
   try {
     assertWithinAgentMax(proposal);
     assertWithinPayment(proposal);
     const sofar = paymentSpending(chain, proposal.signer.address, proposal.token);
     assertWithinSession(proposal, sofar.session);
     assertWithinDay(proposal, sofar.today);
-    threshold = confirmUsdcAbove(chain);
+    return confirmUsdcAbove(chain);
   } catch (error) {
-    if (error instanceof PolicyRefusal) recordRefusal(error, fields);
+    if (error instanceof PolicyRefusal) recordRefusal(error, describedPayment(proposal));
     throw error;
   }
-  if (threshold === undefined || proposal.amount <= threshold) return;
+}
 
+/**
+ * Ask a person about `proposal` when it pays more than `threshold`. Returns
+ * when it may be signed; throws a `PolicyRefusal`, already in the audit log,
+ * when it may not.
+ */
+export async function confirmPayment(
+  proposal: PaymentProposal,
+  threshold: bigint | undefined,
+  call: Call = {},
+): Promise<void> {
+  if (threshold === undefined || proposal.amount <= threshold) return;
+  const { chain } = proposal;
+  const fields = describedPayment(proposal);
   const why = process.env[CONFIRM_USDC_ABOVE_ENV]?.trim()
     ? `You are asked because it pays ${usdc(proposal.amount)}, more than the ${usdc(threshold)} ` +
       `${CONFIRM_USDC_ABOVE_ENV} sets.`
@@ -326,10 +340,11 @@ export async function authorizePayment(proposal: PaymentProposal, call: Call = {
 
 /**
  * Write the "authorized" entry of a payment that is signed and not yet sent to
- * the server, after the session's and the day's limits have been asked once
- * more under the audit folder's lock. Throws a `PolicyRefusal` (recorded) when
- * either no longer has room, and any error the file system gives when the entry
- * cannot be written; the signature must not be sent in either case.
+ * the server, after the session's and the day's limits, and whether a payment
+ * for the same thing is open, have been asked once more under the audit
+ * folder's lock. Throws a `PolicyRefusal` (recorded) when the payment may no
+ * longer be made, and any error the file system gives when the entry cannot be
+ * written; the signature must not be sent in either case.
  */
 export async function recordAuthorized(
   proposal: PaymentProposal,
@@ -341,8 +356,11 @@ export async function recordAuthorized(
     log.dir,
     () => {
       try {
-        // Both again: another payment of this process, or another process,
-        // may have been signed while this one waited for a person.
+        // All three again: another payment, of this process or of another,
+        // may have been signed since they were asked, while this one waited for
+        // a person or a server.
+        const open = unsettledPayments(proposal).find(stillUsable);
+        if (open) refuseOpenPayment(proposal, open);
         const sofar = paymentSpending(proposal.chain, proposal.signer.address, proposal.token);
         assertWithinSession(proposal, sofar.session);
         assertWithinDay(proposal, sofar.today);
@@ -365,24 +383,25 @@ export async function recordAuthorized(
 }
 
 /**
- * The payments of this wallet for the same resource and payee that a server
- * may still settle: signed on this machine (this process or another), not yet
- * expired, and with no settlement in the log. Paying again while one of these
- * is open could pay twice for one thing; pay.ts asks the chain about each
- * before it refuses.
+ * The payments of this wallet for the same resource and payee, signed on this
+ * machine (by this process or another), that have no settlement in the log: the
+ * ones a server may still settle, and the ones signed in the last day, which it
+ * may have settled since. Paying again could pay twice for one thing, so pay.ts
+ * asks the chain about each first, and recordAuthorized looks for new ones. One
+ * that refuseSettledSince has told about is not listed again.
  */
-export function openPayments(proposal: PaymentProposal): AuditEntry[] {
+export function unsettledPayments(proposal: PaymentProposal): AuditEntry[] {
   const log = auditLog();
   const entries = [
     ...log.entries(),
     ...otherFiles(log.dir, log.file).flatMap((file) => file.entries),
   ];
-  const settled = new Set(
+  const known = new Set(
     entries
-      .filter((entry) => entry.event === "settled" && entry.authNonce)
-      .map((entry) => (entry.authNonce as string).toLowerCase()),
+      .filter((entry) => entry.event === "settled" || entry.rule === SETTLED_SINCE)
+      .flatMap((entry) => (entry.authNonce ? [entry.authNonce.toLowerCase()] : [])),
   );
-  const now = BigInt(Math.floor(clock.now() / 1000));
+  const yesterday = clock.now() - 24 * 60 * 60 * 1000;
   const who = proposal.signer.address.toLowerCase();
   const payTo = proposal.payTo.toLowerCase();
   const url = shownUrl(proposal.url);
@@ -394,21 +413,57 @@ export function openPayments(proposal: PaymentProposal): AuditEntry[] {
       entry.payTo?.toLowerCase() === payTo &&
       entry.url === url &&
       typeof entry.authNonce === "string" &&
-      !settled.has(entry.authNonce.toLowerCase()) &&
+      !known.has(entry.authNonce.toLowerCase()) &&
       typeof entry.validBefore === "string" &&
       /^\d{1,20}$/.test(entry.validBefore) &&
-      BigInt(entry.validBefore) > now,
+      (stillUsable(entry) || Date.parse(entry.time) > yesterday),
   );
 }
 
-/** Refuse, and record it, a payment while an earlier one for the same thing may still settle. */
+/** Whether the server can still settle `payment`: its authorization has not expired. */
+export function stillUsable(payment: AuditEntry): boolean {
+  return BigInt(payment.validBefore ?? "0") > BigInt(Math.floor(clock.now() / 1000));
+}
+
+/**
+ * Refuse, once, to pay for something whose earlier payment turns out to have
+ * settled after its caller heard that it had not been seen to. The entry names
+ * that payment's nonce, so the next call for the same thing is not held up.
+ */
+export function refuseSettledSince(proposal: PaymentProposal, earlier: AuditEntry): never {
+  const refusal = new PolicyRefusal(
+    `Not paying ${shownUrl(proposal.url)} again yet: the payment of ${usdc(BigInt(earlier.amount ?? "0"))} ` +
+      `to ${proposal.payTo} signed at ${earlier.time} had not been seen to settle, and it has since: ` +
+      "USDC's contract says its authorization was used, so that money has left the wallet. If what " +
+      `it paid for never came, calling x402_pay again pays a second time. ${NOTHING_PAID}`,
+    SETTLED_SINCE,
+  );
+  note({
+    ...describedPayment(proposal),
+    event: "refused",
+    authNonce: earlier.authNonce,
+    rule: refusal.rule,
+    reason: refusal.message,
+  });
+  refusal.recorded = true;
+  throw refusal;
+}
+
+/**
+ * Refuse, and record it, a payment while an earlier one for the same thing may
+ * still settle, or may have settled and the chain does not say whether it did.
+ */
 export function refuseOpenPayment(proposal: PaymentProposal, open: AuditEntry): never {
   const until = new Date(Number(open.validBefore) * 1000).toISOString();
   const refusal = new PolicyRefusal(
     `Refusing to pay ${shownUrl(proposal.url)} again: a payment of ${usdc(BigInt(open.amount ?? "0"))} ` +
-      `to ${proposal.payTo} signed at ${open.time} has not been seen to settle, and the server can ` +
-      `still use it until ${until}. Paying again now could pay twice for one thing. Check ` +
-      `agent_activity, and pay again after ${until} if the resource was not served. ${NOTHING_PAID}`,
+      `to ${proposal.payTo} signed at ${open.time} has not been seen to settle, and ` +
+      (stillUsable(open)
+        ? `the server can still use it until ${until}. Paying again now could pay twice for one ` +
+          `thing. Check agent_activity, and pay again after ${until} if the resource was not served.`
+        : `${proposal.chain.name} does not answer whether it has since. Paying again now could pay ` +
+          "twice for one thing. Try again once it answers.") +
+      ` ${NOTHING_PAID}`,
     "open_payment",
   );
   recordRefusal(refusal, describedPayment(proposal));

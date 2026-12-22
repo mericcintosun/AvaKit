@@ -356,6 +356,15 @@ export function resolveSigner(chain: AvaChain, env: NodeJS.ProcessEnv = process.
   return decision.source === "env" ? envSigner(decision.configured, chain) : sessionSigner(chain);
 }
 
+/** Why this server has no wallet to sign with on `chain`, or undefined when it has one. Makes none. */
+export function whyNoWallet(
+  chain: AvaChain,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const decision = decide(chain, env);
+  return decision.source === "none" ? decision.why : undefined;
+}
+
 export type WalletInfo =
   | { source: SignerSource; address: Address }
   | { source: "none"; address: null; why: string };

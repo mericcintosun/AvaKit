@@ -88,6 +88,7 @@ describe("avakit-mcp audit", () => {
     expect(report).toEqual([
       "The chain of hashes holds for all 7 entries.",
       "5 entries compared with the chain, 2 with nothing on a chain to compare (refusals, a person's answers, rejections, unconfirmed transactions and unsettled payments).",
+      "This compares what the file says. A transaction or a payment left out of it does not show here.",
       "Everything matches.",
     ]);
     expect(ok).toBe(true);

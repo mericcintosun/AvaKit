@@ -240,14 +240,15 @@ function assertWithinDay(proposal: Proposal, cost: bigint, sofar: bigint): void 
 }
 
 /**
- * Text that came from the agent, made safe to put in front of a person: line
- * breaks, other control characters and the characters that reverse the
- * direction of text are written out as \u escapes.
+ * Text that came from the agent or a paid server, made safe to put in front of a
+ * person: line breaks (Unicode's own two among them), other control characters
+ * and the characters that reverse the direction of text are written out as \u
+ * escapes.
  */
 export function plain(text: string): string {
   return text.replace(
     // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this escapes
-    /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g,
+    /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
     (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 }

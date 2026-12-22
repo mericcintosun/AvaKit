@@ -33,6 +33,7 @@ import {
   getAddress,
   type Hex,
   isAddress,
+  isHash,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
 } from "viem";
@@ -76,10 +77,10 @@ export interface ChainReader {
 
 /**
  * How far past the block an authorization was signed at its settlement is
- * looked for: an authorization is usable for at most an hour, and Avalanche
- * makes a block every second or two.
+ * looked for: an authorization is usable for at most an hour, in which the
+ * C-Chain can make more than 4,000 blocks.
  */
-export const SETTLEMENT_SEARCH_BLOCKS = 4_000n;
+export const SETTLEMENT_SEARCH_BLOCKS = 8_000n;
 
 /** The chains a log can name, by id. */
 const CHAINS: ReadonlyMap<number, AvaChain> = new Map([
@@ -226,7 +227,12 @@ export async function replayAudit(
   const authorizedAt = new Map<string, AuditEntry>();
   const settledAt = new Map<string, AuditEntry>();
   const repeated = new Set<AuditEntry>();
+  // The transaction a server named for a payment that could not be checked then.
+  const namedFor = new Map<string, Hex>();
   for (const entry of entries) {
+    if (entry.event === "unsettled" && isHash(entry.settlement ?? "")) {
+      namedFor.set(paymentKey(entry), entry.settlement as Hex);
+    }
     const into =
       entry.event === "authorized"
         ? authorizedAt
@@ -333,6 +339,14 @@ export async function replayAudit(
         }
         // Used, so a transaction moved the money: find it, and check that it
         // moved what this line says was signed.
+        const named = namedFor.get(paymentKey(entry));
+        const receipt = named ? await read.receipt(named) : null;
+        if (receipt && checkReceipt(receipt, { token, ...payment }).settled) {
+          report.push(
+            `${at}: the log does not call it settled, and ${chain.name} shows it settled as signed, in ${named} (block ${receipt.blockNumber}).`,
+          );
+          continue;
+        }
         if (entry.block === undefined || !/^\d{1,20}$/.test(entry.block)) {
           ok = false;
           report.push(
@@ -433,6 +447,9 @@ export async function replayAudit(
   }
   report.push(
     `${compared} ${compared === 1 ? "entry" : "entries"} compared with the chain, ${other} with nothing on a chain to compare (refusals, a person's answers, rejections, unconfirmed transactions and unsettled payments).`,
+  );
+  report.push(
+    "This compares what the file says. A transaction or a payment left out of it does not show here.",
   );
   report.push(ok ? "Everything matches." : "Not everything matches: see above.");
   return { ok, report };

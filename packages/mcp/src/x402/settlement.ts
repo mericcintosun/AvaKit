@@ -175,8 +175,8 @@ export async function authorizationUsed(
   }
 }
 
-/** The widest block range one eth_getLogs request asks for: what public endpoints accept. */
-export const LOG_RANGE = 2_000n;
+/** The widest block range one eth_getLogs request asks for: Avalanche's public endpoints refuse more. */
+export const LOG_RANGE = 100n;
 
 /**
  * The transaction that used `payer`'s authorization with `nonce`, found by
@@ -208,4 +208,97 @@ export async function findSettlement(
     if (found?.transactionHash) return found.transactionHash;
   }
   return undefined;
+}
+
+/** How long the chain is asked about a payment after the server was sent it, in all. */
+export const SETTLEMENT_CHECK_TIMEOUT_MS = 15_000;
+
+/** What a server said about the settlement of a payment it was sent. */
+export interface Claim {
+  /** The transaction it names, if it names one. */
+  transaction?: Hex;
+  /** Why it does not say that this transaction settled the payment. Left out when it does. */
+  why?: string;
+}
+
+/** What became of a payment, as the chain shows it. */
+export type Outcome =
+  | {
+      settled: true;
+      transaction: Hex;
+      block: bigint;
+      /** Whether it was found by its log on chain, because the server did not name it. */
+      found: boolean;
+    }
+  | { settled: false; transaction?: Hex; block?: bigint; why: string };
+
+/**
+ * Whether a payment the server was sent has settled. The chain may know better
+ * than the server: when the transaction it names does not hold, or it names
+ * none, USDC's contract is asked whether the authorization was used, and the
+ * transaction that used it is looked for from `fromBlock` on.
+ *
+ * Never throws, and stops after SETTLEMENT_CHECK_TIMEOUT_MS whatever the nodes
+ * do: what was paid for should not wait for a node that hangs.
+ */
+export async function settlementOf(
+  claim: Claim,
+  payment: { chain: AvaChain; expected: Expected; fromBlock?: bigint; usableUntil: string },
+  signal?: AbortSignal,
+): Promise<Outcome> {
+  const { chain, expected, fromBlock, usableUntil } = payment;
+  const { token, payer, nonce } = expected;
+  const named = claim.transaction === undefined ? {} : { transaction: claim.transaction };
+
+  const ask = async (): Promise<Outcome> => {
+    const claimed: Checked =
+      claim.why === undefined && claim.transaction
+        ? await verifySettlement(chain, claim.transaction, expected, signal)
+        : { settled: false, why: claim.why ?? "the server names no transaction" };
+    if (claimed.settled) {
+      const transaction = claim.transaction as Hex;
+      return { settled: true, transaction, block: claimed.block, found: false };
+    }
+    const unsettled = (more: string): Outcome => ({
+      ...claimed,
+      ...named,
+      why: claimed.why + more,
+    });
+    const used = await authorizationUsed(chain, token, payer, nonce);
+    if (used === undefined) return unsettled("");
+    if (!used) {
+      return unsettled(
+        `; USDC's contract says it has not been used, and it can be until ${usableUntil}`,
+      );
+    }
+    let found: Hex | undefined;
+    try {
+      if (fromBlock !== undefined) {
+        found = await findSettlement(chain, token, payer, nonce, fromBlock);
+      }
+    } catch {
+      // Said below: it could not be found.
+    }
+    // Read the way a named one is: a node can be a moment behind its own logs.
+    const checked = found ? await verifySettlement(chain, found, expected, signal) : undefined;
+    if (found && checked?.settled) {
+      return { settled: true, transaction: found, block: checked.block, found: true };
+    }
+    return unsettled(
+      "; USDC's contract says the authorization was used, in a transaction this server could not find or check",
+    );
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Outcome>((resolve) => {
+    timer = setTimeout(() => {
+      const why = `${chain.name} did not answer within ${SETTLEMENT_CHECK_TIMEOUT_MS / 1000} seconds`;
+      resolve({ settled: false, ...named, why: claim.why ? `${claim.why}; ${why}` : why });
+    }, SETTLEMENT_CHECK_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([ask(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

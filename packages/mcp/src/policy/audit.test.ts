@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { cChain, fuji } from "@avakit/core";
 import { parseEther, toFunctionSelector } from "viem";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AuditLog,
   auditDir,
@@ -114,6 +114,38 @@ describe("the audit file", () => {
     // One log per folder: the same one while the folder stays the same.
     expect(auditLog()).toBe(auditLog());
     expect(auditLog({ AVAKIT_AUDIT_DIR: elsewhere }).dir).toBe(elsewhere);
+  });
+
+  it("leaves no half line behind when the disk is full, so the next entry is still read", async () => {
+    vi.resetModules();
+    let full = false;
+    vi.doMock("node:fs", async (original) => {
+      const fs = await original<typeof import("node:fs")>();
+      const appendFileSync: typeof fs.appendFileSync = (file, data, options) => {
+        if (!full) return fs.appendFileSync(file, data, options);
+        fs.appendFileSync(file, String(data).slice(0, 40), options);
+        throw Object.assign(new Error("ENOSPC: no space left on device, write"), {
+          code: "ENOSPC",
+        });
+      };
+      return { ...fs, appendFileSync };
+    });
+    try {
+      const { AuditLog } = await import("./audit.js");
+      const log = new AuditLog(process.env.AVAKIT_AUDIT_DIR as string);
+      const entry = { event: "refused", chainId: 43113, chain: "Avalanche Fuji" } as const;
+      for (const isFull of [true, false, true, false]) {
+        full = isFull;
+        if (isFull) expect(() => log.record(entry)).toThrow("ENOSPC");
+        else log.record(entry);
+      }
+      const checked = verifyAudit(readFileSync(log.file, "utf8"));
+      expect(checked).toEqual({ ok: true, entries: log.entries() });
+      expect(checked.entries).toHaveLength(2);
+    } finally {
+      vi.doUnmock("node:fs");
+      vi.resetModules();
+    }
   });
 
   it("reads other processes' files, skipping its own and what is not a log", () => {

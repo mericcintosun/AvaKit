@@ -48,7 +48,7 @@ export const MAX_USDC_DAY_ENV = "AVAKIT_MAX_USDC_DAY";
 export const DEFAULT_MAX_USDC_DAY = "1";
 /** Above this many USDC, a person confirms the payment first. */
 export const CONFIRM_USDC_ABOVE_ENV = "AVAKIT_CONFIRM_USDC_ABOVE";
-/** The hosts the x402 tools may contact and pay. Unset: this machine only. `*`: any. */
+/** The hosts the x402 tools may contact and pay. Unset: port 3000 of this machine only. `*`: any. */
 export const PAYMENT_HOSTS_ENV = "AVAKIT_PAYMENT_HOSTS";
 /** USDC's decimals on both chains: an amount is counted in millionths. */
 export const USDC_DECIMALS = 6;

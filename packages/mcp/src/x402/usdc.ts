@@ -58,12 +58,17 @@ export function usdcOn(chainId: number): Usdc | undefined {
   return USDC[chainId];
 }
 
-/** The chain id an x402 network name stands for, in either version's spelling, if it is one of ours. */
-export function chainIdOfNetwork(network: string): number | undefined {
-  for (const usdc of Object.values(USDC)) {
-    if (network === usdc.network || network === usdc.v1Network) return usdc.chainId;
-  }
-  return undefined;
+/** What version `version` of x402 calls the network of `usdc`. */
+export function networkName(usdc: Usdc, version: 1 | 2): string {
+  return version === 2 ? usdc.network : usdc.v1Network;
+}
+
+/**
+ * The chain id an x402 network name stands for, if it is one of ours. Only the
+ * name the protocol version of the offer uses counts: the x402 client pays no other.
+ */
+export function chainIdOfNetwork(network: string, version: 1 | 2): number | undefined {
+  return Object.values(USDC).find((usdc) => network === networkName(usdc, version))?.chainId;
 }
 
 /** Millionths of a USDC as a person reads them: "0.01 USDC". */
