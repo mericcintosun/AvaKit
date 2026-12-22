@@ -28,7 +28,7 @@ This app runs on the chain it was scaffolded for: `__CHAIN_CONST__` from `@avaki
 
 ## Who settles a payment
 
-Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By default PayAI's public facilitator does it: no account and no key, free on Fuji, and on the C-Chain free for a first allowance of settlements per receiving address (see [docs.payai.network](https://docs.payai.network)). `X402_FACILITATOR_URL` picks another one; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator.
+Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By default PayAI's public facilitator does it: no account and no key, free on Fuji, and on the C-Chain free for a first allowance of settlements per receiving address (see [docs.payai.network](https://docs.payai.network)). After that each settlement has a fee, which on the C-Chain can be more than this app's default price of $0.001: set `X402_PRICE` to cover it. `X402_FACILITATOR_URL` picks another one; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator.
 
 ## Make it your API
 
