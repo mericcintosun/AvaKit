@@ -11,6 +11,7 @@
 import { withX402 } from "@x402/next";
 import { type NextRequest, NextResponse } from "next/server";
 import { formatGwei } from "viem";
+import { withoutUrls } from "@/lib/facilitator";
 import {
   CHAIN,
   MAX_TIMEOUT_SECONDS,
@@ -22,17 +23,29 @@ import {
 
 export const dynamic = "force-dynamic";
 
-/** What a paying client gets. */
+/** What a paying client gets, or an error status, for which it is not charged. */
 async function snapshot(_request: NextRequest): Promise<NextResponse> {
-  const block = await publicClient().getBlock();
-  return NextResponse.json({
-    chain: CHAIN.name,
-    chainId: CHAIN.id,
-    block: block.number.toString(),
-    time: new Date(Number(block.timestamp) * 1000).toISOString(),
-    baseFeeGwei: block.baseFeePerGas === null ? null : formatGwei(block.baseFeePerGas),
-    transactions: block.transactions.length,
-  });
+  try {
+    const client = publicClient();
+    const [chainId, block] = await Promise.all([client.getChainId(), client.getBlock()]);
+    if (chainId !== CHAIN.id) {
+      throw new Error(`X402_RPC_URL serves chain ${chainId}, not ${CHAIN.name} (${CHAIN.id}).`);
+    }
+    return NextResponse.json({
+      chain: CHAIN.name,
+      chainId: CHAIN.id,
+      block: block.number.toString(),
+      time: new Date(Number(block.timestamp) * 1000).toISOString(),
+      baseFeeGwei: block.baseFeePerGas === null ? null : formatGwei(block.baseFeePerGas),
+      transactions: block.transactions.length,
+    });
+  } catch (error) {
+    console.error(`[x402] The chain could not be read, and nobody was charged.\n${withoutUrls(error)}`);
+    return NextResponse.json(
+      { error: "The chain could not be read. This request was not charged." },
+      { status: 502 },
+    );
+  }
 }
 
 let paid: ((request: NextRequest) => Promise<NextResponse>) | undefined;

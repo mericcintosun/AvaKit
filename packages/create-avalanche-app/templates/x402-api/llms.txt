@@ -5,6 +5,7 @@
 ## Files
 
 - [lib/x402.ts](lib/x402.ts): settings from the environment (X402_PAY_TO, X402_PRICE, X402_FACILITATOR_URL, X402_SETTLER_KEY, X402_RPC_URL) and the x402 resource server
+- [lib/facilitator.ts](lib/facilitator.ts): settling on this server with X402_SETTLER_KEY, one payment at a time
 - [app/api/snapshot/route.ts](app/api/snapshot/route.ts): the paid route, wrapped in withX402
 - [app/api/payments/route.ts](app/api/payments/route.ts): payments settled since the server started
 - [components/paid-api.tsx](components/paid-api.tsx): the page

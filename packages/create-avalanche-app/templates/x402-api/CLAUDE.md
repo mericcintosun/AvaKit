@@ -18,9 +18,12 @@ version 2) · `@avakit/core` · viem · shadcn/ui · next-themes
 ## Architecture
 
 - `lib/x402.ts` — server only. `settings()` reads the environment (price, who is paid, who
-  settles) and lists what is missing. `resourceServer()` makes the x402 resource server once:
-  with an `HTTPFacilitatorClient` for a facilitator, or an in-process `x402Facilitator` that
-  settles with `X402_SETTLER_KEY`. Its `onAfterSettle` hook records each payment in memory.
+  settles) and lists what is missing. `resourceServer()` makes the one x402 resource server: with
+  an `HTTPFacilitatorClient` for a facilitator, or with `ownFacilitator`. Its `onAfterSettle` hook
+  records each payment in memory.
+- `lib/facilitator.ts` — server only. `ownFacilitator()`: an in-process `x402Facilitator` that
+  settles with `X402_SETTLER_KEY`. It settles one payment at a time, tries each against the chain
+  before it sends it, and gives the client x402's error code while the reason goes to the log.
 - `app/api/snapshot/route.ts` — the paid route: `withX402(handler, routeConfig, resourceServer())`.
   It answers 503 with the problems while the settings are incomplete.
 - `app/api/payments/route.ts` — the payments settled since the server started. Free.
@@ -37,20 +40,23 @@ C-Chain `0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E`). On the C-Chain the paymen
 ## Environment (`.env.local`, see `.env.example`)
 
 - `X402_PAY_TO` — required: the address that receives the USDC. An address, never a key.
-- `X402_PRICE` — the price per request in US dollars, `$0.001` when empty.
+- `X402_PRICE` — the price per request in US dollars, written without a `$`: Next.js takes `$12` in
+  an `.env` file for a variable and leaves nothing of it. `$0.001` when it is not set.
 - `X402_FACILITATOR_URL` — who settles, when `X402_SETTLER_KEY` is not set. Empty = PayAI's public
   facilitator (`https://facilitator.payai.network`, no account). It is free on Fuji. On the C-Chain
   it stops settling for `X402_PAY_TO` once that address has used up its free credits, until credits
   are bought and an API key is sent, which this app does not do. Others with no account:
   `https://facilitator.ultravioletadao.xyz`, `https://x402.0xgasless.com`.
 - `X402_SETTLER_KEY` — settle on this server instead, with this key's wallet paying the fees in
-  AVAX. A secret: `.env.local` only, never in code, logs, the page or a commit.
+  AVAX. Run one instance of the app per key: each instance numbers the wallet's transactions by
+  itself. A secret: `.env.local` only, never in code, logs, the page or a commit.
 - `X402_RPC_URL` — the JSON-RPC endpoint to read and settle through; AvaKit's public ones when empty.
 
 ## Common tasks
 
 - **Sell something else:** replace `snapshot` in `app/api/snapshot/route.ts`. Keep `withX402`:
   it settles only when the handler answers below 400, so a client is not charged for an error.
+  Answer with an error status, and never with an error's own text: it may hold a URL with a key.
 - **Another paid route:** add `app/api/<name>/route.ts` like the snapshot route, with its own
   `withX402` config (price, description, mimeType) and the same `resourceServer()`.
 - **Change the price:** `X402_PRICE`, or the `price` in a route's config.
@@ -58,7 +64,9 @@ C-Chain `0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E`). On the C-Chain the paymen
   `x402_pay` (pays within the operator's limits and checks the settlement on chain). On Fuji its
   session test wallet needs test USDC from https://faucet.circle.com. It contacts only
   `localhost:3000` unless the person running it sets `AVAKIT_PAYMENT_HOSTS` (for example
-  `localhost:3001` when this app runs on another port).
+  `localhost:3001` when this app runs on another port). A payment on the C-Chain is real money: it
+  also needs `chain: "c-chain"` and `confirm: true` in the call, and `AVAKIT_DEPLOYER_KEY` and
+  `AVAKIT_ALLOW_MAINNET=1`, which only the person running the server can set.
 
 ## Conventions
 

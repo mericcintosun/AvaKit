@@ -22,9 +22,9 @@ This app runs on the chain it was scaffolded for: `__CHAIN_CONST__` from `@avaki
 
 ## Pay it
 
-- **With an AI agent.** Add AvaKit's MCP server (`claude mcp add avakit -- npx -y @avakit/mcp` for Claude Code) and ask: *"Pay http://localhost:3000/api/snapshot with x402 and show me what it returns."* Its `x402_pay` tool pays within limits the person running it sets, and checks the settlement on chain. It contacts only `localhost:3000` unless its `AVAKIT_PAYMENT_HOSTS` says otherwise: when this app runs on another port or host, add that one there (for example `AVAKIT_PAYMENT_HOSTS=localhost:3001`). On Fuji its temporary test wallet needs test USDC: [faucet.circle.com](https://faucet.circle.com) gives it for free (choose Avalanche Fuji), and the agent's `wallet_status` tool shows the address.
+- **With an AI agent.** Add AvaKit's MCP server (`claude mcp add avakit -- npx -y @avakit/mcp` for Claude Code) and ask: *"Pay http://localhost:3000/api/snapshot with x402 and show me what it returns."* Its `x402_pay` tool pays within limits the person running it sets, and checks the settlement on chain. It contacts only `localhost:3000` unless its `AVAKIT_PAYMENT_HOSTS` says otherwise: when this app runs on another port or host, add that one there (for example `AVAKIT_PAYMENT_HOSTS=localhost:3001`). On Fuji its temporary test wallet needs test USDC: [faucet.circle.com](https://faucet.circle.com) gives it for free (choose Avalanche Fuji), and the agent's `wallet_status` tool shows the address. On the C-Chain the payment is real money: name the chain in your request (*"… with x402 on the C-Chain …"*), and give the MCP server the key of a wallet of yours that holds USDC there (`AVAKIT_DEPLOYER_KEY`) and `AVAKIT_ALLOW_MAINNET=1`. By default it then asks you to confirm each payment.
 - **From the command line.** `curl -i http://localhost:3000/api/snapshot` answers 402, with the price in the `PAYMENT-REQUIRED` header.
-- **From code.** `@x402/fetch` pays for you with any wallet that holds USDC; the page shows the snippet.
+- **From code.** `@x402/fetch` pays for you with any wallet that holds USDC (`npm install @x402/fetch @x402/evm viem`); the page shows the snippet.
 
 ## Who settles a payment
 
@@ -33,13 +33,13 @@ Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By
 - **On Fuji** it is free.
 - **On the C-Chain** it is free until the address in `X402_PAY_TO` has used up the free credits PayAI gives it. Then PayAI stops settling for that address: payments fail, and nobody is charged, until you buy credits and send an API key, which this app does not do ([PayAI's pricing](https://docs.payai.network/x402/facilitators/pricing)). Before that happens, pick one of the two below.
 
-`X402_FACILITATOR_URL` names another facilitator; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator.
+`X402_FACILITATOR_URL` names another facilitator; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator. It settles them one at a time, and one running copy of the app needs a key of its own: on a host that runs several copies at once (serverless functions, for example), use a facilitator. When a payment does not settle, the client is told x402's error code, and the reason is in the server's log.
 
 On the C-Chain a settlement can cost more than this app's default price of $0.001: set `X402_PRICE` to cover what it costs you.
 
 ## Make it your API
 
-Replace `snapshot` in `app/api/snapshot/route.ts` with what your API sells, and set its price with `X402_PRICE`. `withX402` settles a payment only when your handler answers with a status below 400, so a client is not charged for an error. The settings are in `lib/x402.ts`.
+Replace `snapshot` in `app/api/snapshot/route.ts` with what your API sells, and set its price with `X402_PRICE`, in dollars but without a `$` sign (`X402_PRICE=0.05`). `withX402` settles a payment only when your handler answers with a status below 400, so a client is not charged for an error. The settings are in `lib/x402.ts`.
 
 ## Stack
 
@@ -50,6 +50,7 @@ Next.js 16 · `@x402/next` · `@x402/core` · `@x402/evm` · `@avakit/core` · v
 - `app/api/snapshot/route.ts` — the paid route
 - `app/api/payments/route.ts` — the payments settled since the server started (free)
 - `lib/x402.ts` — price, who is paid, who settles, and the x402 server
+- `lib/facilitator.ts` — settling payments on this server, for `X402_SETTLER_KEY`
 - `components/paid-api.tsx` — the page
 - `app/globals.css` — shadcn tokens (black & white)
 

@@ -13,28 +13,26 @@
  *
  * Everything is read from the environment when it is first needed, never at
  * import, so that `next build` works with nothing set. Nothing here sends a
- * key anywhere or returns one: the page shows the settling wallet's address.
+ * key anywhere or returns one: the page shows the settling wallet's address, or
+ * the facilitator's host without the rest of its URL.
  */
 
 import { type AvaChain, getRpcTransport, toViemChain } from "@avakit/core";
 import { __CHAIN_CONST__ } from "@avakit/core/chains";
-import { x402Facilitator } from "@x402/core/facilitator";
 import { type FacilitatorClient, HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server";
-import type { SupportedResponse } from "@x402/core/types";
-import { toFacilitatorEvmSigner } from "@x402/evm";
-import { registerExactEvmScheme } from "@x402/evm/exact/facilitator";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import {
   type Address,
   createPublicClient,
-  createWalletClient,
   getAddress,
+  type Hex,
   http,
   isAddress,
-  publicActions,
+  type LocalAccount,
   type Transport,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { ownFacilitator } from "./facilitator";
 
 /** The chain this app was scaffolded for: Fuji, or the C-Chain (real money). */
 export const CHAIN: AvaChain = __CHAIN_CONST__;
@@ -47,9 +45,10 @@ export const DEFAULT_FACILITATOR_URL = "https://facilitator.payai.network";
 /** How long a client's payment signature may stay usable, in seconds. */
 export const MAX_TIMEOUT_SECONDS = 300;
 
+/** Who settles. The host or address is null when its setting cannot be used. */
 export type Settlement =
-  | { kind: "facilitator"; url: string }
-  | { kind: "self"; address: Address };
+  | { kind: "facilitator"; host: string | null }
+  | { kind: "self"; address: Address | null };
 
 /** What the paid route runs with, as the page may show it: no key in it. */
 export interface Settings {
@@ -72,15 +71,29 @@ function env(name: string): string {
   return process.env[name]?.trim() ?? "";
 }
 
-/** An http(s) URL from the environment, or the reason it is not one. */
-function url(name: string, value: string): { ok: string } | { problem: string } {
+/** The host of an http(s) URL, or null when it is not one. */
+function hostOf(url: string): string | null {
   try {
-    const { protocol } = new URL(value);
-    if (protocol === "https:" || protocol === "http:") return { ok: value };
+    const { protocol, host } = new URL(url);
+    return protocol === "https:" || protocol === "http:" ? host : null;
   } catch {
-    // Reported below.
+    return null;
   }
-  return { problem: `${name} is not an http(s) URL.` };
+}
+
+function facilitatorUrl(): string {
+  return env("X402_FACILITATOR_URL") || DEFAULT_FACILITATOR_URL;
+}
+
+/** The wallet X402_SETTLER_KEY is the key of, or null when it is not a key. */
+function settlerAccount(): LocalAccount | null {
+  const key = env("X402_SETTLER_KEY");
+  if (!KEY.test(key)) return null;
+  try {
+    return privateKeyToAccount((key.startsWith("0x") ? key : `0x${key}`) as Hex);
+  } catch {
+    return null; // The right shape, but no key: all zeros, for example.
+  }
 }
 
 /** The settings, read from the environment now. */
@@ -94,43 +107,41 @@ export function settings(): Settings {
       "X402_PAY_TO is not set: put the address that should receive the USDC in .env.local, then restart the server.",
     );
   } else if (!isAddress(payToSetting)) {
-    problems.push("X402_PAY_TO is not an address (0x followed by 40 hex characters).");
+    problems.push(
+      isAddress(payToSetting, { strict: false })
+        ? "X402_PAY_TO has a letter in the wrong case, so it may be mistyped: copy the address from your wallet again."
+        : "X402_PAY_TO is not an address (0x followed by 40 hex characters).",
+    );
   } else {
     payTo = getAddress(payToSetting);
   }
 
-  const priceSetting = env("X402_PRICE") || DEFAULT_PRICE;
+  // Set but empty is not the default: it is what an .env file leaves of "$12".
+  const priceSetting = process.env.X402_PRICE?.trim() ?? DEFAULT_PRICE;
   const amount = PRICE.exec(priceSetting)?.[1];
   let price = DEFAULT_PRICE;
   if (!amount || Number(amount) <= 0) {
-    problems.push('X402_PRICE is not a price in US dollars such as "$0.001".');
+    problems.push(
+      "X402_PRICE is not a price in US dollars. Write the number alone, such as 0.001: in an .env file a $ starts a variable's name, so $5 is read as nothing.",
+    );
   } else {
     price = `$${amount}`;
   }
 
-  const settlerKey = env("X402_SETTLER_KEY");
   let settlement: Settlement;
-  if (settlerKey) {
-    if (KEY.test(settlerKey)) {
-      const hex = settlerKey.startsWith("0x") ? settlerKey : `0x${settlerKey}`;
-      settlement = { kind: "self", address: privateKeyToAccount(hex as `0x${string}`).address };
-    } else {
+  if (env("X402_SETTLER_KEY")) {
+    settlement = { kind: "self", address: settlerAccount()?.address ?? null };
+    if (!settlement.address) {
       // Never quoted back: it may be a real key with a typo in it.
       problems.push("X402_SETTLER_KEY is not a private key (64 hex characters). Its value is not shown.");
-      settlement = { kind: "self", address: "0x0000000000000000000000000000000000000000" };
     }
   } else {
-    const configured = env("X402_FACILITATOR_URL") || DEFAULT_FACILITATOR_URL;
-    const checked = url("X402_FACILITATOR_URL", configured);
-    if ("problem" in checked) problems.push(checked.problem);
-    settlement = { kind: "facilitator", url: "ok" in checked ? checked.ok : DEFAULT_FACILITATOR_URL };
+    settlement = { kind: "facilitator", host: hostOf(facilitatorUrl()) };
+    if (!settlement.host) problems.push("X402_FACILITATOR_URL is not an http(s) URL.");
   }
 
   const rpc = env("X402_RPC_URL");
-  if (rpc) {
-    const checked = url("X402_RPC_URL", rpc);
-    if ("problem" in checked) problems.push(checked.problem);
-  }
+  if (rpc && !hostOf(rpc)) problems.push("X402_RPC_URL is not an http(s) URL.");
 
   return {
     chain: {
@@ -159,35 +170,16 @@ export function publicClient() {
   return createPublicClient({ chain: toViemChain(CHAIN), transport: transport() });
 }
 
-/** The facilitator that verifies and settles payments: PayAI's, another, or this server. */
-function facilitator(current: Settings): FacilitatorClient {
-  if (current.settlement.kind === "facilitator") {
-    return new HTTPFacilitatorClient({ url: current.settlement.url });
-  }
-  const key = env("X402_SETTLER_KEY");
-  const account = privateKeyToAccount((key.startsWith("0x") ? key : `0x${key}`) as `0x${string}`);
-  const client = createWalletClient({
+/** Who verifies and settles payments: PayAI's facilitator, another one, or this server. */
+function facilitator(): FacilitatorClient {
+  const account = settlerAccount();
+  if (!account) return new HTTPFacilitatorClient({ url: facilitatorUrl() });
+  return ownFacilitator({
     account,
     chain: toViemChain(CHAIN),
+    network: NETWORK,
     transport: transport(),
-  }).extend(publicActions);
-  // What the facilitator needs of a wallet: read, check a signature, send, wait.
-  const signer = toFacilitatorEvmSigner({
-    address: account.address,
-    getCode: (args) => client.getCode(args),
-    readContract: (args) => client.readContract({ ...args, args: args.args ?? [] } as never),
-    verifyTypedData: (args) => client.verifyTypedData(args as never),
-    writeContract: (args) => client.writeContract({ ...args, args: args.args ?? [] } as never),
-    sendTransaction: (args) => client.sendTransaction(args),
-    waitForTransactionReceipt: (args) => client.waitForTransactionReceipt(args),
   });
-  const local = new x402Facilitator();
-  registerExactEvmScheme(local, { signer, networks: NETWORK });
-  return {
-    verify: (payload, requirements) => local.verify(payload, requirements),
-    settle: (payload, requirements) => local.settle(payload, requirements),
-    getSupported: async () => local.getSupported() as SupportedResponse,
-  };
 }
 
 /** One settled payment, as the page lists it. */
@@ -203,7 +195,7 @@ export interface Payment {
 // Kept on globalThis so that the route modules, which Next.js may load more
 // than once in development, share one server and one list.
 const shared = globalThis as typeof globalThis & {
-  __x402Server?: x402ResourceServer;
+  __x402Server?: { server: x402ResourceServer; madeFrom: string };
   __x402Payments?: Payment[];
 };
 
@@ -218,13 +210,15 @@ function recordPayment(payment: Payment): void {
   list.length = Math.min(list.length, 50);
 }
 
-/** The x402 resource server, made on first use with the settings of that moment. */
+/**
+ * The x402 resource server, one for all paid routes. It is made on first use, and
+ * again when who settles or how the chain is reached has changed: `next dev`
+ * reads .env.local again without a restart.
+ */
 export function resourceServer(): x402ResourceServer {
-  if (shared.__x402Server) return shared.__x402Server;
-  const server = new x402ResourceServer(facilitator(settings())).register(
-    NETWORK,
-    new ExactEvmScheme(),
-  );
+  const madeFrom = [settlerAccount()?.address ?? facilitatorUrl(), env("X402_RPC_URL")].join(" ");
+  if (shared.__x402Server?.madeFrom === madeFrom) return shared.__x402Server.server;
+  const server = new x402ResourceServer(facilitator()).register(NETWORK, new ExactEvmScheme());
   server.onAfterSettle(async ({ result, requirements }) => {
     if (!result.success) return;
     recordPayment({
@@ -234,6 +228,6 @@ export function resourceServer(): x402ResourceServer {
       at: new Date().toISOString(),
     });
   });
-  shared.__x402Server = server;
+  shared.__x402Server = { server, madeFrom };
   return server;
 }

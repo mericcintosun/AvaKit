@@ -103,6 +103,7 @@ export function PaidApi({ settings }: { settings: Settings }) {
   const prompt =
     `Pay ${url} with x402 on ${chain.testnet ? "Fuji" : "the C-Chain"} and show me what it returns.`;
   const code = [
+    "// npm install @x402/fetch @x402/evm viem",
     'import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";',
     'import { ExactEvmScheme } from "@x402/evm";',
     'import { privateKeyToAccount } from "viem/accounts";',
@@ -171,11 +172,11 @@ export function PaidApi({ settings }: { settings: Settings }) {
           )}
         </Row>
         <Row label="Settled by">
-          {settlement.kind === "facilitator" ? (
-            new URL(settlement.url).host
-          ) : (
-            <>this server, {shortenAddress(settlement.address, 4)} (X402_SETTLER_KEY)</>
-          )}
+          {settlement.kind === "facilitator"
+            ? (settlement.host ?? "not set right (X402_FACILITATOR_URL)")
+            : settlement.address
+              ? `this server, ${shortenAddress(settlement.address, 4)} (X402_SETTLER_KEY)`
+              : "not set right (X402_SETTLER_KEY)"}
         </Row>
       </div>
 
@@ -205,7 +206,14 @@ export function PaidApi({ settings }: { settings: Settings }) {
               gives for free (choose Avalanche Fuji). The agent&apos;s{" "}
               <span className="font-mono">wallet_status</span> tool shows the address to send it to.
             </p>
-          ) : null}
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              This is real money. The MCP server needs the key of a wallet that holds USDC on the
+              C-Chain (<span className="font-mono">AVAKIT_DEPLOYER_KEY</span>) and{" "}
+              <span className="font-mono">AVAKIT_ALLOW_MAINNET=1</span> in its environment, and by
+              default it asks you to confirm each payment.
+            </p>
+          )}
         </div>
         <div className="flex flex-col gap-2">
           <p className="text-sm">
