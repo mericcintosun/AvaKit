@@ -23,10 +23,10 @@ export default function DocsHome() {
       <P>
         AvaKit gets you from idea to first transaction in minutes. You get a wallet chooser that
         starts with a temporary test wallet (no seed phrase, no account) and also offers browser
-        wallets and, in the Fuji templates, social login; a shadcn/ui design system with dark and
-        light from day one; contracts with bundled bytecode; and AI context so Claude Code and
-        Cursor understand your project. It <strong>wraps</strong> mature pieces like viem, Web3Auth,
-        and Foundry instead of reinventing them.
+        wallets and, in the Fuji dapps, social login; a shadcn/ui design system with dark and light
+        from day one; contracts with bundled bytecode; and AI context so Claude Code and Cursor
+        understand your project. It <strong>wraps</strong> mature pieces like viem, Web3Auth, and
+        Foundry instead of reinventing them.
       </P>
 
       <H2>Three ways in</H2>
@@ -62,8 +62,8 @@ export default function DocsHome() {
         Open <A href="http://localhost:3000">localhost:3000</A> and choose{" "}
         <strong>Start instantly</strong>: the app creates a temporary wallet in your browser and, on
         Fuji, funds it, so you can send your first transaction straight away. There is no wallet to
-        choose up front: every Fuji template ships the same three ways in, the temporary wallet,
-        social login, and a browser wallet (Core / MetaMask).
+        choose up front: every Fuji dapp ships the same three ways in, the temporary wallet, social
+        login, and a browser wallet (Core / MetaMask).
       </P>
       <Note>
         AvaKit is tested on Node.js 22, 24 and 26. The CLI needs Node.js 22 or newer and stops with
@@ -97,7 +97,7 @@ export default function DocsHome() {
         </li>
         <li>
           <C>@avakit/mcp</C>: an MCP server so AI agents can scaffold an app, deploy a contract,
-          send a contract call such as mint, and read chain state.
+          send a contract call such as mint, pay an x402 API in USDC, and read chain state.
         </li>
         <li>
           <C>@avakit/studio</C>: a local dashboard for L1s, Interchain Messaging, and on-chain data
@@ -139,8 +139,8 @@ export default function DocsHome() {
           mint path runs on Fuji, but APIs may still change before 1.0.
         </li>
         <li>
-          Testnet first. Mainnet is a separate, guarded step, and only the <C>minimal</C> template
-          can be scaffolded for C-Chain.
+          Testnet first. Mainnet is a separate, guarded step, and only the <C>minimal</C> and{" "}
+          <C>x402-api</C> templates can be scaffolded for C-Chain.
         </li>
         <li>
           Three templates and the local dashboard drive Avalanche CLI, which is in maintenance mode.

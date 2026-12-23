@@ -60,7 +60,7 @@ const myL1 = defineChain({
       <UL>
         <li>
           <C>burnerAdapter()</C>: a temporary in-browser wallet with no setup at all, wired into
-          every template. Testnet only; read the warning below before you use it.
+          every dapp template. Testnet only; read the warning below before you use it.
         </li>
         <li>
           <C>injectedAdapter()</C>: Core, MetaMask, and other browser wallets.

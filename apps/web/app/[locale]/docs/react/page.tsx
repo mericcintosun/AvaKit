@@ -67,9 +67,9 @@ export function Header() {
         <C>&lt;AvaKitProvider&gt;</C> and the provider asks that faucet for one drip when a
         temporary wallet connects on a testnet. It reads the balance first and leaves a wallet that
         already holds funds alone, and it never asks on a mainnet chain, where the temporary wallet
-        cannot connect anyway. The scaffolded Fuji templates set this up for you with AvaKit's
-        shared faucet, and <C>services/faucet</C> in the repository is the Worker to deploy when you
-        want your own.
+        cannot connect anyway. The scaffolded Fuji dapps set this up for you with AvaKit's shared
+        faucet, and <C>services/faucet</C> in the repository is the Worker to deploy when you want
+        your own.
       </P>
       <CodeBlock
         code={`<AvaKitProvider
