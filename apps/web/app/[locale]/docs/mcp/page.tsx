@@ -122,7 +122,7 @@ const SIGNATURES: { tool: string; takes: string; returns: string }[] = [
     tool: "x402_pay",
     takes: "url, method?, body?, contentType?, maxAmount?, chain?, confirm?",
     returns:
-      'From 0.5.0: paid, settled, url, chain, amount, payTo, from, wallet ("session" or "env"), settlement (transaction, block and explorerUrl when it settled; why when it did not, and usableUntil while it still can) and response (the status and contentType the API answered with and, when the status is below 400, its body, at most 20,000 characters).',
+      'From 0.5.0: paid, settled, url, chain, amount, payTo, from, wallet ("session" or "env"), settlement (transaction, block and explorerUrl when it settled; why when it did not, and usableUntil while it still can), response (the status and contentType the API answered with and, when the status is below 400, its body, at most 20,000 characters) and otherPayments, when other payments for the same URL and payee have settled in the last 24 hours.',
   },
   {
     tool: "wallet_status",
@@ -543,9 +543,16 @@ export default function McpDocs() {
       <P>
         Until then a second payment to the same address for the same URL is refused. Only the URL
         without its query is compared, so pay for several things at one URL one after the other.
-        When an earlier payment settled without its call saying so, the next call for the same thing
-        says that once and pays nothing. While the chain cannot say what became of it, nothing is
-        paid for that thing.
+        When a payment from the last 24 hours settled without its call saying so, the next call for
+        the same thing says that once and pays nothing. While the chain cannot say what became of an
+        earlier payment, nothing is paid for that thing.
+      </P>
+      <P>
+        Some clients give up on a slow call without telling the server. The server cannot see that,
+        so the same call made again pays again, within your limits, and its answer names the earlier
+        payment (<C>otherPayments</C>). Let your client wait at least two minutes for{" "}
+        <C>x402_pay</C>, and five more if you approve payments yourself. After a timeout, have the
+        agent look at <C>agent_activity</C> before it calls again.
       </P>
       <P>
         To try it for free on Fuji, make an API of your own from the <C>x402-api</C> template:
