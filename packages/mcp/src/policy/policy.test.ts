@@ -490,7 +490,14 @@ describe("the audit log", () => {
     expect(activity.entries[0]).toMatchObject({ event: "mined", seq: 2 });
     expect(activity.entries[0]).not.toHaveProperty("prev");
     expect(activity.spent).toEqual([
-      { chain: "fuji", signer: deployer, sessionAvax: "0.00018", todayAvax: "0.00018" },
+      {
+        chain: "fuji",
+        signer: deployer,
+        sessionAvax: "0.00018",
+        todayAvax: "0.00018",
+        sessionUsdc: "0",
+        todayUsdc: "0",
+      },
     ]);
     expect(activity.limits).toEqual({
       AVAKIT_MAX_VALUE: "0.1",
@@ -500,6 +507,11 @@ describe("the audit log", () => {
       AVAKIT_CONFIRM_ABOVE: { fuji: "never asks", "c-chain": "0" },
       AVAKIT_METHOD_ALLOWLIST: ["mint()", "transfer(address,uint256)"],
       AVAKIT_WRITE_ALLOWLIST: { deployedInThisSession: true, listed: [CONTRACT] },
+      AVAKIT_MAX_USDC_PAYMENT: "0.1",
+      AVAKIT_MAX_USDC_SESSION: null,
+      AVAKIT_MAX_USDC_DAY: "1",
+      AVAKIT_CONFIRM_USDC_ABOVE: { fuji: "never asks", "c-chain": "0" },
+      AVAKIT_PAYMENT_HOSTS: ["localhost:3000", "127.0.0.1:3000", "[::1]:3000"],
     });
 
     // A line changed afterwards breaks the chain.

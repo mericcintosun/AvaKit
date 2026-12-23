@@ -13,6 +13,7 @@ import {
   isChainId,
   listTemplates,
   scaffoldApp,
+  templatesDir,
 } from "./api.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -79,6 +80,7 @@ describe("template chains", () => {
       "icm-messenger": ["fuji"],
       "l1-launch": ["fuji"],
       "token-bridge": ["fuji"],
+      "x402-api": ["fuji", "c-chain"],
     });
   });
 
@@ -126,6 +128,47 @@ describe("template chains", () => {
   });
 });
 
+describe("what a template needs set", () => {
+  it("is said by exactly the template that does nothing useful without it", () => {
+    const configure = Object.fromEntries(
+      listTemplates()
+        .filter((t) => t.configure !== undefined)
+        .map((t) => [t.id, t.configure]),
+    );
+    expect(Object.keys(configure)).toEqual(["x402-api"]);
+    // It names a file and a variable the template really has.
+    expect(configure["x402-api"]).toMatch(
+      /^Copy \.env\.example to \.env\.local and set X402_PAY_TO/,
+    );
+    const template = path.join(templatesDir, "x402-api");
+    expect(readFileSync(path.join(template, "env.example"), "utf8")).toMatch(/^X402_PAY_TO=$/m);
+    expect(readFileSync(path.join(template, "lib", "x402.ts"), "utf8")).toContain(
+      'env("X402_PAY_TO")',
+    );
+  });
+});
+
+describe("the GitHub issue forms", () => {
+  const form = (name: string) =>
+    readFileSync(path.join(here, "..", "..", "..", ".github", "ISSUE_TEMPLATE", name), "utf8");
+  const ids = listTemplates()
+    .map((t) => t.id)
+    .sort();
+
+  it("name every template a bug can be in, and no other", () => {
+    const sentence = form("bug_report.md").match(/One of: ([^.]+)\./)?.[1] ?? "";
+    expect(sentence.split(/,\s*/).sort()).toEqual(ids);
+  });
+
+  it("offer every template in the first-run report, and no other", () => {
+    const options = form("first-run-report.yml").match(
+      /label: Template\n[\s\S]*?options:\n((?: +- .+\n)+)/,
+    );
+    const offered = [...(options?.[1] ?? "").matchAll(/- (.+)\n/g)].map((m) => m[1]);
+    expect(offered.filter((o) => o !== "None, or I do not know").sort()).toEqual(ids);
+  });
+});
+
 describe("template status", () => {
   it("marks exactly the three templates that need Avalanche CLI as experimental", () => {
     // Spelled out, like the chains: making a template experimental, or taking
@@ -140,6 +183,7 @@ describe("template status", () => {
       "icm-messenger": "experimental",
       "l1-launch": "experimental",
       "token-bridge": "experimental",
+      "x402-api": "stable",
     });
   });
 
@@ -307,13 +351,18 @@ describe("scaffoldApp version pins", () => {
     expect(deps["@avakit/react"]).toBe("workspace:*");
   });
 
-  it("always installs @web3auth/modal, since every template wires the social adapter", async () => {
+  it("installs @web3auth/modal in the apps that wire social login, and in no other", async () => {
+    const withLogin = ["eerc-token", "erc20-token", "minimal", "nft-mint", "token-gated-app"];
     for (const template of listTemplates()) {
       const target = path.join(dir, template.id);
       await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
       const deps = scaffoldedPackage(target).dependencies;
-      // An exact version, not a range: this SDK is pinned on purpose.
-      expect(deps["@web3auth/modal"], template.id).toMatch(/^\d+\.\d+\.\d+$/);
+      if (withLogin.includes(template.id)) {
+        // An exact version, not a range: this SDK is pinned on purpose.
+        expect(deps["@web3auth/modal"], template.id).toMatch(/^\d+\.\d+\.\d+$/);
+      } else {
+        expect(deps, template.id).not.toHaveProperty("@web3auth/modal");
+      }
       // Inserted in place, so the dependency list stays sorted.
       expect(Object.keys(deps), template.id).toEqual(
         [...Object.keys(deps)].sort((a, b) => a.localeCompare(b)),
@@ -329,7 +378,7 @@ describe("scaffoldApp output", () => {
     for (const template of listTemplates()) {
       const target = path.join(dir, template.id);
       await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
-      for (const restored of [".gitignore", ".env.example", ".npmrc", ".cursor/rules/avakit.mdc"]) {
+      for (const restored of [".gitignore", ".env.example", ".cursor/rules/avakit.mdc"]) {
         expect(existsSync(path.join(target, restored)), `${template.id} ${restored}`).toBe(true);
       }
       for (const undotted of ["gitignore", "env.example", "npmrc", "cursor"]) {
@@ -338,15 +387,19 @@ describe("scaffoldApp output", () => {
     }
   });
 
-  it("gives every app the .npmrc that lets npm 10 install it", async () => {
-    // @web3auth/modal, which every app gets, depends on vitest, and the peer set
-    // that pulls in stops npm 10 (Node.js 22's npm) with "Cannot read properties
-    // of null (reading 'edgesOut')" unless peer resolution is left out.
+  it("gives the apps with the social login SDK, and no other, the .npmrc that lets npm 10 install it", async () => {
+    // @web3auth/modal depends on vitest, and the peer set that pulls in stops
+    // npm 10 (Node.js 22's npm) with "Cannot read properties of null (reading
+    // 'edgesOut')" unless peer resolution is left out.
     for (const template of listTemplates()) {
       const target = path.join(dir, `${template.id}-npmrc`);
       await scaffoldApp({ projectName: "app", targetDir: target, template: template.id });
-      const npmrc = readFileSync(path.join(target, ".npmrc"), "utf8");
-      expect(npmrc, template.id).toMatch(/^legacy-peer-deps=true$/m);
+      const npmrc = path.join(target, ".npmrc");
+      const hasSdk = "@web3auth/modal" in scaffoldedPackage(target).dependencies;
+      expect(existsSync(npmrc), template.id).toBe(hasSdk);
+      if (hasSdk) {
+        expect(readFileSync(npmrc, "utf8"), template.id).toMatch(/^legacy-peer-deps=true$/m);
+      }
     }
   });
 

@@ -32,8 +32,9 @@ Some protections below arrived on 2026-11-22, in that day's release (`@avakit/co
 ## Exception 1: the burner wallet holds a key in the browser
 
 `burnerAdapter()` (`@avakit/core`) is the zero-setup path that lets a stranger try a
-real Fuji transaction without installing a wallet. Every scaffolded template wires it
-up: the five Fuji templates on Fuji, the other three on their local devnet.
+real Fuji transaction without installing a wallet. Every dapp template wires it up: the
+five Fuji dapps on Fuji, the other three on their local devnet. `x402-api` connects no
+wallet.
 
 - **What it is.** It calls viem's `generatePrivateKey()` **in the browser** and, by
   default, persists that key to **`localStorage` in the clear** (`avakit.burner.pk`).
@@ -79,27 +80,28 @@ up: the five Fuji templates on Fuji, the other three on their local devnet.
 
 ## Exception 2: the MCP session test wallet holds a key in memory
 
-When `AVAKIT_DEPLOYER_KEY` is not set, `@avakit/mcp`'s `deploy_contract` and
-`write_contract` sign Fuji transactions with a wallet the server creates for itself the
-first time one is needed, so that an agent on a clean machine can deploy and mint
-without a key being created, funded and configured first.
+When `AVAKIT_DEPLOYER_KEY` is not set, `@avakit/mcp`'s `deploy_contract`,
+`write_contract` and, from 0.5.0, `x402_pay` sign on Fuji with a wallet the server creates
+for itself the first time one is needed, so that an agent on a clean machine can deploy
+and mint without a key being created, funded and configured first.
 
 - **What it is.** A private key generated inside the server process with viem's
   `generatePrivateKey()`. It is never written to disk, never logged, never returned by
   a tool and never put in an error message; only its address is shown. It is gone when
-  the server stops, together with whatever test AVAX was left in it.
+  the server stops, together with whatever test AVAX or test USDC was left in it.
 - **What limits it.** It signs for Avalanche Fuji (chain id 43113) only, and the check
   is made at the moment of signing, so no other chain can get a signature from it. It
-  never sends AVAX with a transaction: it pays for gas and nothing else, so it cannot
-  forward what the faucet gave it. It is never used when `AVAKIT_DEPLOYER_KEY` is set,
-  and `AVAKIT_TEST_WALLET=0` (also `false`, `off` or `no`) in the server's environment
-  turns it off. Every result of a signing tool names the signer and its source
-  (`session` or `env`), and `wallet_status` shows it without sending anything. From
-  `@avakit/mcp` 0.3.0 (0.2.1 and earlier do not have them), like any signer of the
-  server, it is held to the [write limits](#the-mcp-servers-write-limits).
+  never sends AVAX with a transaction, so it cannot forward what the faucet gave it;
+  besides gas it pays only x402 payments, in test USDC that somebody sent to it. It is
+  never used when `AVAKIT_DEPLOYER_KEY` is set, and `AVAKIT_TEST_WALLET=0` (also `false`,
+  `off` or `no`) in the server's environment turns it off. Every result of a signing tool
+  names the signer and its source (`session` or `env`), and `wallet_status` shows it
+  without sending anything. From `@avakit/mcp` 0.3.0 (0.2.1 and earlier do not have them),
+  like any signer of the server, it is held to the
+  [write limits](#the-mcp-servers-write-limits).
 - **What it must never be used for.** Anything that has to outlive the server process,
   and anything of value. It cannot sign for a mainnet, and nothing should be sent to
-  its address except test AVAX.
+  its address except test AVAX and test USDC.
 
 ## Mainnet
 
@@ -121,10 +123,11 @@ without a key being created, funded and configured first.
   is checked again when the transaction is signed. `write_contract` does not send AVAX
   with a call on mainnet, and from 0.3.0 it is held to the write limits
   there as on Fuji. Leave `AVAKIT_ALLOW_MAINNET` unset for everyday testnet work.
-- **`create-avalanche-app`.** Only the `minimal` template can be scaffolded for C-Chain
-  mainnet (`--chain c-chain`); the scaffolder and the MCP server's `scaffold_app`
-  refuse that chain for every other template. A mainnet scaffold has no burner wallet,
-  no faucet and no bundled demo Web3Auth client ID.
+- **`create-avalanche-app`.** Only the `minimal` and `x402-api` templates can be
+  scaffolded for C-Chain mainnet (`--chain c-chain`); the scaffolder and the MCP server's
+  `scaffold_app` refuse that chain for every other template. A mainnet scaffold has no
+  burner wallet, no faucet and no bundled demo Web3Auth client ID. An `x402-api` app made
+  for the C-Chain is paid in real USDC.
 
 ## The MCP server's write limits
 
@@ -154,13 +157,41 @@ anything is signed, to the functions `AVAKIT_METHOD_ALLOWLIST` lists, the fee
 a session and a wallet spend in a day. Above `AVAKIT_CONFIRM_ABOVE`, and for every mainnet
 transaction while it is not set, a person confirms through the MCP client; a client that
 cannot ask gets a refusal. Every decision is written to a hash-chained audit log before
-anything goes out. The limits count AVAX only, and the day's limit lasts across restarts
+anything goes out. These limits count AVAX, and the day's limit lasts across restarts
 only while the agent cannot write the audit folder
 ([spending limits](packages/mcp/README.md#spending-limits-a-persons-confirmation-and-the-audit-log)).
 
+From `@avakit/mcp` 0.5.0 an agent can pay x402 APIs with `x402_pay`. A payment is one
+signature, an EIP-3009 authorization that moves a fixed amount of USDC to one address,
+once, until it expires; the paid server sends the transaction. So it is decided before it
+is signed: only the hosts `AVAKIT_PAYMENT_HOSTS` lists (port 3000 of this machine, where
+the `x402-api` template serves, while it is not set), over https unless the host is this
+machine, with no redirects followed; only USDC on Fuji or the C-Chain with the `exact`
+scheme, never Permit2, usable for at most an hour; at most `AVAKIT_MAX_USDC_PAYMENT`,
+`AVAKIT_MAX_USDC_SESSION` and `AVAKIT_MAX_USDC_DAY`, counted from the moment a payment is
+signed, settled or not; no second payment from one wallet on one chain for the same URL and
+payee (the query, the method and the body are not compared) while an earlier one can still
+be settled, calls that overlap included, nor while the chain cannot say what became of it,
+nor, when it settled in the last 24 hours without its call saying so, before a call has
+been answered with that once (whether the answer was read, the server cannot tell: a client
+that gave up without telling it pays again, and the new answer names the earlier payment
+unless its own request fails); and a person's confirmation above
+`AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment while it is not set. The signer
+checks the token, chain, amount and expiry again when it signs, and signs nothing else for
+the x402 client. A payment is reported as settled only when a transaction on chain used its
+authorization and moved exactly the amount to the address that was paid: the one the server
+names, or, when it names none, the one USDC's own log points to. A mainnet payment needs the same three gates as a mainnet transaction. What
+a paid server answers is returned to the agent as data. Of the rest of what it says, only
+values checked for their shape (an offer's terms, a transaction hash, an x402 error code, a
+media type) and text that is quoted and cut short (why an offer is not paid, where a
+redirect leads and, marked as its words, what it says it sells and the message in its
+payment request) reach a result, the audit log or the question a person is asked. A server
+that asks for no payment gets nothing returned, not even its status. `x402_quote` sends
+only a GET ([paying x402 APIs](packages/mcp/README.md#paying-x402-apis-in-usdc)).
+
 ## The shared Fuji faucet
 
-The five Fuji templates and the MCP session test wallet ask AvaKit's shared faucet
+The five Fuji dapps and the MCP session test wallet ask AvaKit's shared faucet
 (`https://avakit-faucet.avakit.workers.dev/fund`, exported from `@avakit/core` as
 `AVAKIT_FAUCET_URL`) for test AVAX, so that a first transaction can be paid for.
 

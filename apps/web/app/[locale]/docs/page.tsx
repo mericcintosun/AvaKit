@@ -93,7 +93,7 @@ export default function DocsHome() {
           <C>@avakit/react</C>: <C>&lt;ConnectAvalanche /&gt;</C> and hooks, built on shadcn/ui.
         </li>
         <li>
-          <C>create-avalanche-app</C>: the scaffolder that generates apps from eight templates.
+          <C>create-avalanche-app</C>: the scaffolder that generates apps from nine templates.
         </li>
         <li>
           <C>@avakit/mcp</C>: an MCP server so AI agents can scaffold an app, deploy a contract,

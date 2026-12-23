@@ -18,4 +18,5 @@ export const TEMPLATES = [
   "eerc-token",
   "l1-launch",
   "token-bridge",
+  "x402-api",
 ];

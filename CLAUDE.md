@@ -6,7 +6,7 @@ Guidance for AI agents (Claude Code / Cursor) working in this repository.
 
 **AvaKit** — an open-source, AI-native Avalanche developer toolkit: one core with surfaces (`@avakit/core`, `@avakit/react`, `create-avalanche-app`, `@avakit/mcp`, plus the `@avakit/studio` local dashboard). Positioning: "Avalanche's open-source, AI-native `create-next-app`." Strategy: **wrap mature pieces, don't rewrite them.** See `README.md` and `docs/00`–`docs/11`.
 
-Current state: **0.x pre-release, shipped.** All five packages are published on npm and proven live on Fuji; 8 templates ship. APIs may still change before 1.0. (The `docs/00`–`docs/10` planning specs predate the build and are partly stale — treat the code, `README.md`, and the website docs as the source of truth.)
+Current state: **0.x pre-release, shipped.** All five packages are published on npm and proven live on Fuji; 9 templates ship. APIs may still change before 1.0. (The `docs/00`–`docs/10` planning specs predate the build and are partly stale — treat the code, `README.md`, and the website docs as the source of truth.)
 
 ## Binding rules (do not violate)
 
@@ -21,7 +21,7 @@ These come from the project owner and override convenience. Full text in `docs/1
 
 ## Tech decisions (see docs/04-adr.md)
 
-- Wallets: every scaffold wires several adapters; there is no per-scaffold choice (the `--wallet` flag is gone). All eight templates wire the **burner** (a temporary in-browser testnet wallet — the zero-setup option the connect dialog leads with) and **injected** (Core/MetaMask); the five Fuji templates add **Web3Auth** social login (`@avakit/core/web3auth`). **Coinbase Smart Wallet** (`@avakit/core/coinbase`) is an opt-in adapter that no template wires. There is **no AvaCloud WaaS adapter**: ADR-001 planned one and it was never built.
+- Wallets: every scaffold wires several adapters; there is no per-scaffold choice (the `--wallet` flag is gone). The eight dapp templates wire the **burner** (a temporary in-browser testnet wallet — the zero-setup option the connect dialog leads with) and **injected** (Core/MetaMask); the five Fuji dapps add **Web3Auth** social login (`@avakit/core/web3auth`). The ninth, `x402-api`, sells an API that agents pay with x402 and connects no wallet. **Coinbase Smart Wallet** (`@avakit/core/coinbase`) is an opt-in adapter that no template wires. There is **no AvaCloud WaaS adapter**: ADR-001 planned one and it was never built.
 - Monorepo: **pnpm workspaces + Turborepo + Changesets**.
 - Frontend: **Next.js (App Router) + React + viem + Tailwind + shadcn/ui** (+ Framer Motion/GSAP). **No wagmi** (ADR-011) — the one exception is the `eerc-token` template, whose eERC SDK requires wagmi 2.x.
 - Contracts: **Foundry** (primary), Hardhat optional.
@@ -38,7 +38,7 @@ These come from the project owner and override convenience. Full text in `docs/1
 ## Where things live
 
 - `packages/core`, `packages/react`, `packages/mcp`, `packages/studio`, `packages/create-avalanche-app` — the five published packages
-- `packages/create-avalanche-app/templates/*` — the eight scaffolder templates (each with a `manifest.json` + `CLAUDE.md`/`llms.txt`). There is no top-level `templates/` directory.
+- `packages/create-avalanche-app/templates/*` — the nine scaffolder templates (each with a `manifest.json` + `CLAUDE.md`/`llms.txt`). There is no top-level `templates/` directory.
 - `apps/web` — the avakit.dev website (private, not published)
 - `examples/*` — live demo dapps
 - `services/*` — the faucet and telemetry Cloudflare Workers (standalone npm projects, outside the pnpm workspace)

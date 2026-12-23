@@ -134,6 +134,7 @@ describe("an experimental template, interactive", () => {
       "nft-mint": null,
       "token-gated-app": null,
       "erc20-token": null,
+      "x402-api": null,
       "icm-messenger": warningFor("icm-messenger"),
       "token-bridge": warningFor("token-bridge"),
       "eerc-token": null,

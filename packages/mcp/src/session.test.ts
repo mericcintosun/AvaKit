@@ -88,6 +88,7 @@ describe("on Fuji with no key configured", () => {
       chain: "fuji",
       balanceWei: "0",
       balanceAvax: "0",
+      balanceUsdc: "0",
       note: expect.stringContaining("A zero balance is normal before its first transaction"),
     });
     // Looking is free: nothing was asked of the faucet and nothing was signed.
@@ -452,6 +453,7 @@ describe("where the session wallet is not used", () => {
       chain: "c-chain",
       balanceWei: null,
       balanceAvax: null,
+      balanceUsdc: null,
       note: expect.stringContaining("The session test wallet works on the Fuji testnet only."),
     });
     // No wallet was made for it, and neither chain nor the faucet heard a thing.
@@ -482,6 +484,7 @@ describe("where the session wallet is not used", () => {
       chain: "fuji",
       balanceWei: null,
       balanceAvax: null,
+      balanceUsdc: null,
       note: asksForKey,
     });
     expect(generated).toEqual([]);
@@ -505,6 +508,7 @@ describe("where the session wallet is not used", () => {
       chain: "fuji",
       balanceWei: "1000000000000000000",
       balanceAvax: "1",
+      balanceUsdc: "0",
     });
     const result = await deploy();
     expect(result.json()).toMatchObject({ signer: { address: own, source: "env" } });

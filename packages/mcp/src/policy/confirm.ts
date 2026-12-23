@@ -1,5 +1,5 @@
 /**
- * Asking the person at the keyboard before a transaction is signed.
+ * Asking the person at the keyboard before a transaction or a payment is signed.
  *
  * The server asks through the MCP client, with an elicitation request: the
  * client shows the question and returns what the person chose. The agent is
@@ -29,6 +29,8 @@ export type Answer =
 
 /** The tool call a question belongs to. */
 export interface Asking {
+  /** What the person approves: a transaction (the default) or an x402 payment. */
+  what?: "transaction" | "payment";
   /** Aborted when the client stops waiting for the tool call: the question is withdrawn. */
   signal?: AbortSignal;
   /** The tool call's request id, so the client can show the question with it. */

@@ -70,7 +70,7 @@ describe("the usage text", () => {
     expect(TOOL_SUMMARIES.map(([name]) => name).sort()).toEqual(
       tools.map((tool) => tool.name).sort(),
     );
-    expect(TOOL_SUMMARIES).toHaveLength(9);
+    expect(TOOL_SUMMARIES).toHaveLength(11);
     for (const [name, summary] of TOOL_SUMMARIES) {
       const lines = help.split("\n").filter((line) => line.startsWith(`  ${name} `));
       expect(lines, name).toHaveLength(1);
@@ -91,7 +91,7 @@ describe("the usage text", () => {
         ...readFileSync(path.join(src, file), "utf8").matchAll(/_ENV = "(AVAKIT_[A-Z_]+)"/g),
       ])
       .map((match) => match[1]);
-    expect(declared).toHaveLength(13);
+    expect(declared).toHaveLength(18);
     expect(ENVIRONMENT_SUMMARIES.map(([name]) => name).sort()).toEqual(declared.sort());
     for (const [name] of ENVIRONMENT_SUMMARIES) {
       expect(help.split("\n").filter((line) => line.startsWith(`  ${name} `))).toHaveLength(1);

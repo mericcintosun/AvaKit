@@ -32,10 +32,12 @@ export const TOOL_SUMMARIES: readonly (readonly [name: string, summary: string])
   ["estimate_gas", "Estimate the gas and rough cost of a call"],
   ["deploy_contract", "Deploy a compiled contract (Fuji by default; mainnet is gated)"],
   ["write_contract", "Send a state-changing contract call, for example mint"],
-  ["wallet_status", "Show which wallet would sign on a chain, and its balance"],
+  ["x402_quote", "Ask what an x402 resource costs, without paying"],
+  ["x402_pay", "Pay for an x402 resource in USDC, and check the settlement on chain"],
+  ["wallet_status", "Show which wallet would sign on a chain, and its AVAX and USDC balance"],
   [
     "agent_activity",
-    "Show what the signing tools did, from the audit log, and the limits in force",
+    "Show what the signing and paying tools did, from the audit log, and the limits in force",
   ],
   ["get_context", "Return AvaKit and Avalanche coding context and doc links"],
 ];
@@ -44,7 +46,7 @@ export const TOOL_SUMMARIES: readonly (readonly [name: string, summary: string])
 export const ENVIRONMENT_SUMMARIES: readonly (readonly [name: string, summary: string])[] = [
   [
     "AVAKIT_DEPLOYER_KEY",
-    "Your own key for deploy_contract and write_contract. Unset: a session test wallet, Fuji only",
+    "Your own key for the signing tools and x402_pay. Unset: a session test wallet, Fuji only",
   ],
   ["AVAKIT_TEST_WALLET", "Set to 0 to turn the session test wallet off"],
   ["AVAKIT_FAUCET_URL", "Another AvaKit faucet for the session test wallet to ask"],
@@ -77,10 +79,24 @@ export const ENVIRONMENT_SUMMARIES: readonly (readonly [name: string, summary: s
     "AVAKIT_CONFIRM_ABOVE",
     "Ask a person through the client above this many AVAX (unset: every mainnet transaction)",
   ],
+  [
+    "AVAKIT_PAYMENT_HOSTS",
+    "Hosts the x402 tools may contact and pay (comma list, host:port; unset: localhost:3000)",
+  ],
+  ["AVAKIT_MAX_USDC_PAYMENT", "Most USDC one x402 payment may be (default 0.1)"],
+  ["AVAKIT_MAX_USDC_DAY", "Most USDC a wallet may pay on a chain in a UTC day (default 1)"],
+  [
+    "AVAKIT_MAX_USDC_SESSION",
+    "Most USDC this server may pay on a chain while it runs (unset: none)",
+  ],
+  [
+    "AVAKIT_CONFIRM_USDC_ABOVE",
+    "Ask a person through the client above this many USDC (unset: every mainnet payment)",
+  ],
   ["AVAKIT_AUDIT_DIR", "Where the audit log is written (default ~/.avakit/audit)"],
   [
     "AVAKIT_MCP_ROOT",
-    "Where scaffold_app creates projects and artifactPath reads, instead of the working directory",
+    "Where scaffold_app creates projects and artifactPath reads (default: the working directory)",
   ],
 ];
 
@@ -95,8 +111,9 @@ export function helpText(version: string): string {
     `avakit-mcp ${version}: the AvaKit MCP server for Avalanche`,
     "",
     "A Model Context Protocol server that lets an AI coding agent scaffold an Avalanche",
-    "dapp, deploy and call contracts, and read the chain. It talks JSON-RPC on standard",
-    "input and output, so it is started by an MCP client rather than used by hand.",
+    "dapp, deploy and call contracts, pay x402 APIs in USDC, and read the chain. It talks",
+    "JSON-RPC on standard input and output, so it is started by an MCP client rather than",
+    "used by hand.",
     "",
     "Usage",
     "  avakit-mcp             Start the server on stdio (what a client runs)",

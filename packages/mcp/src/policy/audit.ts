@@ -18,8 +18,11 @@
  *
  * What goes in: what was decided and why, the chain, the signing address, the
  * contract and function, the AVAX the transaction sends and the most it may pay
- * in fees, and the transaction's hash and outcome. Never a key, never an
- * argument's value beyond the function's signature.
+ * in fees, and the transaction's hash and outcome. For an x402 payment: the
+ * address of what was paid for without its query, who was paid, the token and
+ * the amount, the authorization's nonce and expiry, and the transaction that
+ * settled it. Never a key, never an argument's value beyond the function's
+ * signature, never what a paid server answered.
  *
  * A transaction is not sent unless its entry was written first (send.ts): a
  * log that cannot be written refuses the transaction rather than leave a gap.
@@ -27,12 +30,20 @@
  * The day's limit is counted over every file in the folder (authorize.ts), so
  * it holds across restarts only while the agent cannot write the folder:
  * deleting a file gives its spending back. A file that no longer checks out
- * still counts every transaction it says was signed, at the most it could
- * cost, so editing one cannot lower the count.
+ * still counts every transaction and payment it says was signed, at the most it
+ * says it could cost, so breaking a file does not take it out of the count.
+ * Lowering an amount in it does lower the count, as deleting the file would.
  */
 
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  truncateSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PolicyRefusal } from "../errors.js";
@@ -54,7 +65,18 @@ const MAX_REASON = 400;
  *   • mined: in a block, with `status` and the fee it paid;
  *   • rejected: the node refused it, so it was not sent;
  *   • unconfirmed: sent, or possibly sent, with no receipt yet;
- *   • cancelled: the client stopped waiting for the tool call before it was signed.
+ *   • cancelled: the client stopped waiting for the tool call before it was signed;
+ *
+ * and for an x402 payment, which is a signed authorization rather than a
+ * transaction (the server that is paid sends the transaction):
+ *
+ *   • authorized: the authorization is signed and about to be sent to the server;
+ *   • settled: the transaction that moved the money is on chain, and was checked
+ *     (`rule` is `not_told` when the client had stopped waiting for the call, or had
+ *     closed the server's standard input, by then: it may not have heard);
+ *   • unsettled: no such transaction could be found or checked (`reason` says
+ *     why). The authorization can still be used until `validBefore`, unless
+ *     `rule` is `not_sent`: then its signature never left this process.
  */
 export type AuditEvent =
   | "refused"
@@ -64,7 +86,10 @@ export type AuditEvent =
   | "mined"
   | "rejected"
   | "unconfirmed"
-  | "cancelled";
+  | "cancelled"
+  | "authorized"
+  | "settled"
+  | "unsettled";
 
 export interface AuditFields {
   event: AuditEvent;
@@ -91,10 +116,25 @@ export interface AuditFields {
   nonce?: number;
   status?: "success" | "reverted";
   block?: string;
-  /** The limit that refused it. */
+  /** The limit that refused it. On a payment's outcome: `not_told` or `not_sent`. */
   rule?: string;
   /** What the caller was told, in one line. */
   reason?: string;
+  // ── An x402 payment ────────────────────────────────────────────────────────
+  /** The resource paid for: scheme, host and path, never the query. */
+  url?: string;
+  /** Who is paid. */
+  payTo?: string;
+  /** The token contract, USDC on the chain. */
+  asset?: string;
+  /** In the token's smallest unit (USDC has 6 decimals). */
+  amount?: string;
+  /** The authorization's nonce: what the token contract marks as used once it is settled. */
+  authNonce?: string;
+  /** Unix seconds: the authorization cannot be used from then on. */
+  validBefore?: string;
+  /** The transaction that settled the payment, as the server named it. */
+  settlement?: string;
 }
 
 export interface AuditEntry extends AuditFields {
@@ -172,7 +212,18 @@ export class AuditLog {
     };
     const entry: AuditEntry = { ...unhashed, hash: hashOf(unhashed) };
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    const size = statSync(this.file, { throwIfNoEntry: false })?.size ?? 0;
+    try {
+      appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    } catch (error) {
+      // A full disk can leave half a line, which the next entry would be glued to.
+      try {
+        truncateSync(this.file, size);
+      } catch {
+        // Nothing was written.
+      }
+      throw error;
+    }
     this.written.push(entry);
     return entry;
   }
@@ -246,49 +297,93 @@ export interface OtherFile {
   name: string;
   /**
    * The file's entries when it checks out. When it does not, only the lines
-   * that say a transaction was signed: an edited file is not trusted to say
-   * that one was rejected or cost less.
+   * that say a transaction or a payment was signed, since such a file is not
+   * trusted to say that one was rejected or cost less, and the ones that say
+   * what became of a payment, which lower no count.
    */
   entries: AuditEntry[];
 }
 
+/** The rule of the refusal that says an earlier payment for the same thing settled after all. */
+export const SETTLED_SINCE = "settled_since";
+
+/** What is read as text of the entries of another process: a file this server wrote has nothing else there. */
+const TEXT_FIELDS = [
+  "time",
+  "signer",
+  "txHash",
+  "url",
+  "payTo",
+  "asset",
+  "authNonce",
+  "validBefore",
+] as const;
+
+/** Refuse entries of `file` with a field that is not the text this server writes there. */
+function assertReadable(entries: readonly AuditEntry[], file: string): void {
+  for (const entry of entries) {
+    const odd = TEXT_FIELDS.find(
+      (field) => entry[field] !== undefined && typeof entry[field] !== "string",
+    );
+    if (odd === undefined) continue;
+    throw new PolicyRefusal(
+      `The audit log file ${file} has an entry (seq ${String(entry.seq)}) whose ${odd} cannot be ` +
+        "read, so the signing tools cannot tell what was spent today and sign nothing until the " +
+        "person running the server moves that file away. Nothing was signed or sent.",
+      "audit_unreadable",
+    );
+  }
+}
+
+/** What `read` reads of the audit log, or undefined when it is not there. */
+function readIfThere<T>(what: string, read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw new PolicyRefusal(
+      `The audit log ${what} cannot be read (${code ?? "unknown error"}), so the signing tools ` +
+        "cannot tell what was spent today and sign nothing until the person running the server makes " +
+        "it readable or moves it away. Nothing was signed or sent.",
+      "audit_unreadable",
+    );
+  }
+}
+
 /**
- * The other audit files in `dir` (not `except`). Files that cannot be read are
- * skipped: they are other processes' records, and an unreadable one says
- * nothing this server could count.
+ * The other audit files in `dir` (not `except`). They are other processes'
+ * records of what the day's limits count, so one that is there and cannot be
+ * read is refused, not skipped.
  */
 export function otherFiles(dir: string, except: string): OtherFile[] {
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
+  const names = readIfThere(`folder ${dir}`, () => readdirSync(dir)) ?? [];
   const files: OtherFile[] = [];
   for (const name of names) {
     const file = path.join(dir, name);
     if (!name.endsWith(".jsonl") || file === except) continue;
-    let text: string;
-    try {
-      text = readFileSync(file, "utf8");
-    } catch {
-      continue;
-    }
+    const text = readIfThere(`file ${file}`, () => readFileSync(file, "utf8"));
+    if (text === undefined) continue; // Deleted since the folder was listed.
     const checked = verifyAudit(text);
-    if (checked.ok) {
-      files.push({ name, entries: checked.entries });
-      continue;
-    }
-    const signed: AuditEntry[] = [];
-    for (const line of text.split("\n")) {
+    const entries = checked.ok ? checked.entries : [];
+    for (const line of checked.ok ? [] : text.split("\n")) {
       try {
         const entry = JSON.parse(line) as AuditEntry;
-        if (entry?.event === "signed" && typeof entry.time === "string") signed.push(entry);
+        if (
+          (entry?.event === "signed" ||
+            entry?.event === "authorized" ||
+            entry?.event === "settled" ||
+            entry?.rule === SETTLED_SINCE) &&
+          typeof entry.time === "string"
+        ) {
+          entries.push(entry);
+        }
       } catch {
         // Not an entry.
       }
     }
-    files.push({ name, entries: signed });
+    assertReadable(entries, file);
+    files.push({ name, entries });
   }
   return files;
 }
@@ -341,6 +436,39 @@ export function spent(
     const fee = mined ? wei(mined.fee, mined, where) : wei(entry.maxFee, entry, where);
     const sent = mined?.status === "reverted" ? 0n : wei(entry.value, entry, where);
     total += sent + fee;
+  }
+  return total;
+}
+
+/**
+ * What a set of entries, from one file, paid in one token on one chain from one
+ * address, in the token's smallest unit: every payment authorization it signed,
+ * whether or not a settlement was seen. A signed authorization can be settled
+ * by anyone holding it until it expires, and a server that answered badly can
+ * still settle it, so it counts from the moment it is signed.
+ */
+export function paid(
+  entries: readonly AuditEntry[],
+  chainId: number,
+  signer: string,
+  asset: string,
+  since?: string,
+  where = "of this server",
+): bigint {
+  const who = signer.toLowerCase();
+  const token = asset.toLowerCase();
+  let total = 0n;
+  for (const entry of entries) {
+    if (
+      entry.event !== "authorized" ||
+      entry.chainId !== chainId ||
+      entry.signer?.toLowerCase() !== who ||
+      entry.asset?.toLowerCase() !== token ||
+      (since !== undefined && entry.time < since)
+    ) {
+      continue;
+    }
+    total += wei(entry.amount, entry, where);
   }
   return total;
 }

@@ -39,6 +39,7 @@ pnpm-debug.log*
 
 # Local AI-assistant settings (personal, not shared)
 .claude/settings.local.json
+.codex/
 
 # Misc
 .cache/

@@ -32,7 +32,8 @@ assignees: ""
 
 <!-- If the bug is in a generated app, which `create-avalanche-app` template?
      One of: minimal, nft-mint, token-gated-app, erc20-token, icm-messenger,
-     eerc-token, l1-launch, token-bridge. Leave blank if not applicable. -->
+     eerc-token, l1-launch, token-bridge, x402-api. Leave blank if not
+     applicable. -->
 
 ## Environment
 

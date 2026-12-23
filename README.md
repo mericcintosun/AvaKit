@@ -18,7 +18,7 @@ Scaffold a social-login dapp, deploy-ready, with agent context baked in. One cor
 Three ways in. None of them needs a wallet extension, a private key of your own or an account with AvaKit or Avalanche.
 
 1. **No install:** open **[avakit.dev/new](https://avakit.dev/new)**. The page deploys an NFT contract to the Fuji testnet and mints from it, in your browser.
-2. **One command:** `npm create avalanche-app@latest`. It scaffolds a Next.js dapp from one of eight templates and installs it with the package manager you launched it with.
+2. **One command:** `npm create avalanche-app@latest`. It scaffolds a Next.js app from one of nine templates and installs it with the package manager you launched it with.
 3. **From a coding agent:** `claude mcp add avakit -- npx -y @avakit/mcp`, then paste the prompt below. The agent scaffolds the app, deploys its contract and mints the first token, in three tool calls.
 
    > Create an NFT app called my-first-dapp with AvaKit, deploy its contract to Fuji and mint the first NFT. Give me the explorer links.
@@ -58,7 +58,7 @@ Avalanche's C-Chain is EVM-compatible, and wallets such as Core already give end
 | --- | --- |
 | [`@avakit/core`](https://www.npmjs.com/package/@avakit/core) | Framework-agnostic kernel: viem clients, wallet adapters, deploy helpers, chain data |
 | [`@avakit/react`](https://www.npmjs.com/package/@avakit/react) | `<ConnectAvalanche>` social-login widget, `<TransactionButton>`, and hooks, built on shadcn/ui |
-| [`create-avalanche-app`](https://www.npmjs.com/package/create-avalanche-app) | Batteries-included scaffolder (8 templates) |
+| [`create-avalanche-app`](https://www.npmjs.com/package/create-avalanche-app) | Batteries-included scaffolder (9 templates) |
 | [`@avakit/mcp`](https://www.npmjs.com/package/@avakit/mcp) | MCP server: scaffold, deploy, call contracts (for example mint), and read Avalanche from Claude Code / Cursor |
 | [`@avakit/studio`](https://www.npmjs.com/package/@avakit/studio) | Local dev dashboard: spin up devnets, send Interchain messages, inspect data (`npx @avakit/studio`); also an MCP server |
 
@@ -78,12 +78,13 @@ npm create avalanche-app@latest my-app -- --template nft-mint
 | `eerc-token` | Register, mint, and privately transfer tokens with hidden balances (Encrypted ERC) |
 | `l1-launch` | Launch your own Avalanche L1 with one command, then explore it in a built-in dashboard |
 | `token-bridge` | Bridge an ERC-20 between two Avalanche L1s with Interchain Token Transfer (ICTT) |
+| `x402-api` | An API that AI agents pay per request in USDC with x402, settled on Avalanche by a public facilitator or your own server |
 
-Every template ships with a wallet chooser (a zero-setup temporary wallet and Core/MetaMask, plus social login in the five Fuji templates), shadcn/ui (black & white, dark/light), and AI context files.
+Every template ships with shadcn/ui (black & white, dark/light) and AI context files, and every dapp template with a wallet chooser (a zero-setup temporary wallet and Core/MetaMask, plus social login in the five Fuji dapps). `x402-api` sells an API and connects no wallet: the payer brings one, and the USDC goes to the address you set in `X402_PAY_TO`.
 
 **The first transaction is funded on Fuji.** In `minimal`, `nft-mint`, `token-gated-app`, `erc20-token` and `eerc-token`, a new temporary wallet with an empty balance is sent test AVAX from AvaKit's shared faucet. The app shows what the faucet is doing; when the faucet refuses, it shows the reason, a **Try again** button and a link to the [official Fuji faucet](https://build.avax.network/console/primary-network/faucet), which needs a free Builder Hub sign-in. Set `NEXT_PUBLIC_AVAKIT_FAUCET_URL` to the `/fund` URL of your own faucet ([`services/faucet`](services/faucet)), or to `off` to ask no faucet at all.
 
-**Testnet by default, mainnet only on purpose.** The templates target the Fuji testnet (`icm-messenger`, `l1-launch` and `token-bridge` run on a local devnet). Only `minimal` can also be scaffolded for C-Chain mainnet (`--chain c-chain`); the scaffolder refuses that chain for every other template, and a mainnet scaffold offers neither the temporary wallet nor a faucet. Every mainnet deploy is an explicit, guarded step: `deployContract()` and `useAvaDeploy()` refuse a mainnet chain unless you pass `confirmMainnet: true`, and then check that the account can pay for the deployment; the MCP server's `deploy_contract` and `write_contract` need your own key, `confirm: true` and `AVAKIT_ALLOW_MAINNET=1` in the server's environment. Details in the [scaffolder README](packages/create-avalanche-app/README.md) and [SECURITY.md](SECURITY.md).
+**Testnet by default, mainnet only on purpose.** The templates target the Fuji testnet (`icm-messenger`, `l1-launch` and `token-bridge` run on a local devnet). Only `minimal` and `x402-api` can also be scaffolded for C-Chain mainnet (`--chain c-chain`); the scaffolder refuses that chain for every other template, a mainnet scaffold offers neither the temporary wallet nor a faucet, and an `x402-api` app on the C-Chain is paid in real USDC. Every mainnet deploy is an explicit, guarded step: `deployContract()` and `useAvaDeploy()` refuse a mainnet chain unless you pass `confirmMainnet: true`, and then check that the account can pay for the deployment; the MCP server's `deploy_contract` and `write_contract` need your own key, `confirm: true` and `AVAKIT_ALLOW_MAINNET=1` in the server's environment. Details in the [scaffolder README](packages/create-avalanche-app/README.md) and [SECURITY.md](SECURITY.md).
 
 ## Use it in an existing app
 
@@ -124,12 +125,13 @@ Add the MCP server to Claude Code with `claude mcp add avakit -- npx -y @avakit/
 
 Then ask, for example: *"Create an NFT app called my-first-dapp with AvaKit, deploy its contract to Fuji and mint the first NFT. Give me the explorer links."*
 
-The server has nine tools: `list_templates`, `scaffold_app`, `read_chain`, `estimate_gas`, `deploy_contract`, `write_contract`, `wallet_status`, `agent_activity` and `get_context`. What to know before you rely on it:
+The server has eleven tools: `list_templates`, `scaffold_app`, `read_chain`, `estimate_gas`, `deploy_contract`, `write_contract`, `x402_quote`, `x402_pay`, `wallet_status`, `agent_activity` and `get_context`. What to know before you rely on it:
 
 - **Fuji needs no key.** When `AVAKIT_DEPLOYER_KEY` is not set, `deploy_contract` and `write_contract` sign with a session test wallet: a key generated in the server's memory, never written to disk, logged or returned, that signs for Fuji only, never sends AVAX with a transaction, and is gone when the server stops. The server asks the shared faucet to fund it when it cannot pay. `AVAKIT_TEST_WALLET=0` turns it off, and `AVAKIT_DEPLOYER_KEY` replaces it with your own key.
 - **Mainnet needs three things:** your own key in `AVAKIT_DEPLOYER_KEY`, `confirm: true` in the tool call, and `AVAKIT_ALLOW_MAINNET=1` in the server's environment, which a tool call cannot set. From `@avakit/mcp` 0.4.0 a person also confirms every mainnet transaction through your MCP client, unless `AVAKIT_CONFIRM_ABOVE` says otherwise.
 - **Calls go only where you allow,** from `@avakit/mcp` 0.3.0. `write_contract` calls only the contracts the server deployed in its session or that `AVAKIT_WRITE_ALLOWLIST` lists, and one call sends at most `AVAKIT_MAX_VALUE` AVAX (0.1 by default).
 - **Spending has limits, and every decision is recorded,** from `@avakit/mcp` 0.4.0. A transaction may pay at most `AVAKIT_MAX_FEE` AVAX in fees (0.1 by default), a wallet may spend at most `AVAKIT_MAX_SPEND_DAY` AVAX on a chain in a day (1 by default), and `AVAKIT_METHOD_ALLOWLIST` and `AVAKIT_MAX_SPEND_SESSION` narrow it further. Above `AVAKIT_CONFIRM_ABOVE` the person at the client is asked first. Every decision goes into a hash-chained audit log in `~/.avakit/audit`: `agent_activity` shows it, and `npx @avakit/mcp audit <file>` checks a log against the chain.
+- **Agents can pay x402 APIs in USDC,** from `@avakit/mcp` 0.5.0. `x402_quote` asks the price and signs nothing; `x402_pay` signs one USDC authorization (EIP-3009) on Fuji or the C-Chain, then checks the settling transaction on chain before it reports the payment as settled. It pays only the hosts `AVAKIT_PAYMENT_HOSTS` lists (port 3000 of this machine, where the `x402-api` template serves, while it is not set), at most `AVAKIT_MAX_USDC_PAYMENT` USDC a payment (0.1 by default) and `AVAKIT_MAX_USDC_DAY` a day (1 by default); above `AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment while it is not set, a person confirms. Payments go into the same audit log.
 - **Files stay in one folder.** `scaffold_app` creates projects, and `artifactPath` reads contract artifacts, only inside the server's working directory or the directory named by `AVAKIT_MCP_ROOT`. A server started in the filesystem root (as Claude Desktop does on macOS) refuses to scaffold until `AVAKIT_MCP_ROOT` is set.
 - **The first start is a download.** `npx` fetches the server the first time a client starts it. It is published as one bundled file whose only dependency is the scaffolder, which comes to a few seconds on an empty npm cache. A client waits a fixed time for a server to connect (30 seconds in Claude Code), so on a slow network run `npx -y @avakit/mcp --version` once before adding it.
 
@@ -138,7 +140,7 @@ The full reference is the [`@avakit/mcp` README](packages/mcp/README.md).
 ## Status and limits
 
 - **0.x pre-release.** All five packages are published on npm, and their APIs may still change before 1.0.
-- **Testnet first.** Fuji is the default everywhere. Mainnet is an explicit, guarded step (see [Templates](#templates)), and only the `minimal` template can be scaffolded for C-Chain.
+- **Testnet first.** Fuji is the default everywhere. Mainnet is an explicit, guarded step (see [Templates](#templates)), and only the `minimal` and `x402-api` templates can be scaffolded for C-Chain.
 - **Three templates and the dashboard depend on Avalanche CLI.** `icm-messenger`, `l1-launch`, `token-bridge` and `@avakit/studio`'s Devnet, Launch on Fuji and Interchain views depend on Avalanche CLI (they run it, or work on the local L1s it set up), which Ava Labs put in maintenance mode in December 2025 and removed from the Avalanche documentation on 2026-10-06 in favour of Platform CLI. They were last proven end to end in July 2026. The scaffolder labels them experimental from create-avalanche-app 0.5.0, and Studio from 0.1.15. Moving them to the supported toolchain has not been done.
 - **The shared faucet is a convenience with limits.** It is paid for by the maintainer and meant for first runs: one small drip per address per day, an hourly cap per network address, and it can be empty. When it refuses, the apps and the MCP server say why and point to the official faucet. Run your own ([`services/faucet`](services/faucet)) for anything beyond a first run.
 - **Windows.** Native Windows is covered only by one leg of the end-to-end workflow below, which scaffolds and builds `nft-mint`; nobody has reported using AvaKit there yet. The setup scripts of the three local-devnet templates are bash and need WSL2.
@@ -165,7 +167,7 @@ packages/
   react/                @avakit/react
   mcp/                  @avakit/mcp
   studio/               @avakit/studio (local dashboard + MCP)
-  create-avalanche-app/ scaffolder + 8 templates
+  create-avalanche-app/ scaffolder + 9 templates
 apps/web/               the avakit.dev site (EN + TR)
 examples/               live demo dapps (hello-avax, web3auth-demo)
 services/               faucet + telemetry Cloudflare Workers

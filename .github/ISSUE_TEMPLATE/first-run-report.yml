@@ -64,6 +64,7 @@ body:
         - eerc-token
         - l1-launch
         - token-bridge
+        - x402-api
         - None, or I do not know
 
   - type: dropdown

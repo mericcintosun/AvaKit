@@ -47,7 +47,7 @@ test("the templates in the repository pass, and a pnpm line added to a copy of t
 
   const clean = run(dir);
   assert.equal(clean.status, 0, clean.stderr);
-  assert.match(clean.stdout, /^ok no pnpm, yarn or bun commands in \d+ files across 8 templates/);
+  assert.match(clean.stdout, /^ok no pnpm, yarn or bun commands in \d+ files across 9 templates/);
 
   appendFileSync(join(dir, "icm-messenger", "README.md"), "\nThen run pnpm devnet again.\n");
   const dirty = run(dir);

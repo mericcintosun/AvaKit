@@ -1,0 +1,30 @@
+---
+description: AvaKit + x402 conventions for this project
+globs: ["**/*.ts", "**/*.tsx", "**/*.css"]
+alwaysApply: true
+---
+
+# AvaKit project rules
+
+This is a paid API on Avalanche built with AvaKit and the official x402 v2 packages
+(`@x402/next`, `@x402/core`, `@x402/evm`).
+
+## x402
+
+- The paid route is `app/api/snapshot/route.ts`, wrapped in `withX402(handler, config, resourceServer())`.
+  Keep `withX402` on every paid route: it settles only when the handler answers below 400.
+- Settings come from `settings()` in `lib/x402.ts`, read from the environment when needed, never at import.
+- The x402 network is `eip155:<chain id>` of `__CHAIN_CONST__` (`fuji` or `cChain` from `@avakit/core/chains`).
+  Prices are in US dollars and paid in USDC.
+- `X402_PAY_TO` is an address. `X402_SETTLER_KEY` is a secret: `.env.local` only, never in code, logs or the page.
+
+## UI
+
+- Use **shadcn/ui only**. `@avakit/react` ships shadcn-styled components (`Button`) — match that style.
+- **Black & white only** for now. Dark/light is wired via `next-themes`; every screen must work in both.
+- Animations: **Framer Motion** or **GSAP** only.
+
+## Safety
+
+- Fuji is the default. On the C-Chain the payments are real USDC.
+- Never commit `.env.local`.

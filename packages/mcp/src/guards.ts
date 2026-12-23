@@ -29,25 +29,28 @@ export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
  * funds. Testnet chains are unaffected. (security audit A2)
  *
  * @param action What is being refused, for the message: a deploy by default,
- *   "send" for a contract call. The two gates are the same for both.
+ *   "send" for a contract call, "pay" for an x402 payment. The two gates are
+ *   the same for all three.
  */
 export function assertMainnetAllowed(
   chain: AvaChain,
   confirm: boolean | undefined,
-  action: "deploy" | "send" = "deploy",
+  action: "deploy" | "send" | "pay" = "deploy",
 ): void {
   if (!isMainnet(chain)) return;
   const refusing =
     action === "deploy"
       ? `Refusing to deploy to ${chain.name} (mainnet)`
-      : `Refusing to send a transaction on ${chain.name} (mainnet)`;
+      : action === "pay"
+        ? `Refusing to pay on ${chain.name} (mainnet)`
+        : `Refusing to send a transaction on ${chain.name} (mainnet)`;
   if (!confirm) {
     throw new PolicyRefusal(`${refusing} without confirm:true.`, "mainnet_confirm");
   }
   if (!mainnetOpenedByOperator()) {
     throw new PolicyRefusal(
       `${refusing}: set AVAKIT_ALLOW_MAINNET=1 in the ` +
-        `server environment to allow mainnet ${action === "deploy" ? "deploys" : "transactions"}. ` +
+        `server environment to allow mainnet ${action === "deploy" ? "deploys" : action === "pay" ? "payments" : "transactions"}. ` +
         "This out-of-band gate cannot be set by a tool caller.",
       "mainnet_gate",
     );

@@ -135,6 +135,8 @@ describe("the server on stdio", () => {
       "scaffold_app",
       "wallet_status",
       "write_contract",
+      "x402_pay",
+      "x402_quote",
     ]);
 
     expect(lines).toHaveLength(2);

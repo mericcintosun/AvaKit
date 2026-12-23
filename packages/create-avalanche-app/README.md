@@ -65,10 +65,11 @@ after the build, without touching the testnet or its faucet).
 | `eerc-token` | Register, mint, and privately transfer tokens with hidden balances (Encrypted ERC) |
 | `l1-launch` | Launch your own Avalanche L1 with one command, then explore it in a built-in dashboard |
 | `token-bridge` | Bridge an ERC-20 between two Avalanche L1s with Interchain Token Transfer (ICTT) |
+| `x402-api` | An API that AI agents pay per request in USDC with x402, settled on Avalanche (from 0.6.0) |
 
-Every generated app ships **shadcn/ui** (neutral/grayscale with dark/light from day one), a wallet chooser via `@avakit/react` (a zero-setup burner up front and Core/MetaMask, plus social login in the five Fuji templates), and AI context files (`CLAUDE.md`, `llms.txt`, `.cursor/rules`) so Claude Code / Cursor understand the project out of the box.
+Every generated app ships **shadcn/ui** (neutral/grayscale with dark/light from day one) and AI context files (`CLAUDE.md`, `llms.txt`, `.cursor/rules`) so Claude Code / Cursor understand the project out of the box. The eight dapp templates add a wallet chooser via `@avakit/react` (a zero-setup burner up front and Core/MetaMask, plus social login in the five Fuji dapps). `x402-api` sells an API rather than signing anything, so it connects no wallet: whoever pays brings their own, and the USDC goes to the address you set.
 
-The `icm-messenger`, `l1-launch`, and `token-bridge` templates are experimental: they run a local devnet via `avalanche-cli`, which has been in maintenance mode since December 2025, and they were last proven end to end in July 2026. The CLI labels them and warns when one is chosen (from 0.5.0). They need a Unix-like shell (macOS, Linux, or **WSL2** on Windows). The other five are pure Fuji and need no Unix shell. On native Windows, only `nft-mint` is scaffolded and built in CI (the Windows leg of the end-to-end workflow), and nobody has reported using AvaKit there yet.
+The `icm-messenger`, `l1-launch`, and `token-bridge` templates are experimental: they run a local devnet via `avalanche-cli`, which has been in maintenance mode since December 2025, and they were last proven end to end in July 2026. The CLI labels them and warns when one is chosen (from 0.5.0). They need a Unix-like shell (macOS, Linux, or **WSL2** on Windows). The other six run on Fuji (two of them on the C-Chain too) and need no Unix shell. On native Windows, only `nft-mint` is scaffolded and built in CI (the Windows leg of the end-to-end workflow), and nobody has reported using AvaKit there yet.
 
 ## Networks
 
@@ -85,6 +86,7 @@ template lists the chains it supports in its `manifest.json`:
 | `icm-messenger` | yes — runs on a local devnet | no |
 | `l1-launch` | yes — runs on a local devnet | no |
 | `token-bridge` | yes — runs on a local devnet | no |
+| `x402-api` | yes | yes |
 
 Asking for a chain a template does not list is refused — by the CLI, by the wizard (which only
 offers the supported networks), and by the programmatic API that `@avakit/mcp`'s `scaffold_app`
@@ -93,7 +95,8 @@ no `chains` entry is Fuji-only.
 
 AvaKit is testnet-first, so mainnet is something you opt into deliberately:
 
-- `minimal` is the only template that can be scaffolded straight onto C-Chain.
+- `minimal` and `x402-api` are the templates that can be scaffolded straight onto C-Chain. An
+  `x402-api` app on the C-Chain is paid in real USDC.
 - The templates that deploy a contract from the browser (`nft-mint`, `token-gated-app`,
   `erc20-token`) are Fuji-only because a mainnet deploy needs an explicit confirmation that the
   generated apps do not ask for. Build and test on Fuji; to go to mainnet, change the chain in
@@ -107,9 +110,10 @@ AvaKit is testnet-first, so mainnet is something you opt into deliberately:
 
 ```
 -t, --template <id>     minimal | nft-mint | token-gated-app | erc20-token |
-                        icm-messenger | eerc-token | l1-launch | token-bridge
+                        x402-api | icm-messenger | eerc-token | l1-launch |
+                        token-bridge
 -c, --chain <id>        fuji | c-chain           (default: fuji)
-                        c-chain (mainnet) only with: minimal
+                        c-chain (mainnet) only with: minimal, x402-api
     --pm <manager>      pnpm | npm | yarn | bun
                         (default: the one you ran this with, else npm)
 -y, --yes               skip prompts (non-interactive)

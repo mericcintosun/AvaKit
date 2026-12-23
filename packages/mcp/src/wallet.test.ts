@@ -4,6 +4,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FUJI_CHAIN_ID,
+  type PaymentAuthorization,
   resolveSigner,
   testWalletEnabled,
   type UnsignedTransaction,
@@ -202,7 +203,12 @@ describe("the session test wallet", () => {
     expect(everything.length).toBeGreaterThan(500);
     expect(everything.toLowerCase()).not.toContain(key.slice(2).toLowerCase());
     // The signer is three things, and an account is not one of them.
-    expect(Object.keys(signer).sort()).toEqual(["address", "signTransaction", "source"]);
+    expect(Object.keys(signer).sort()).toEqual([
+      "address",
+      "signPayment",
+      "signTransaction",
+      "source",
+    ]);
   });
 });
 
@@ -296,5 +302,102 @@ describe("a key from AVAKIT_DEPLOYER_KEY", () => {
     }
     vi.stubEnv("AVAKIT_ALLOW_MAINNET", "1");
     expect(parseTransaction(await signer.signTransaction(mainnet)).chainId).toBe(43114);
+  });
+});
+
+describe("signing an x402 payment", () => {
+  const USDC_FUJI = "0x5425890298aed601595a70AB815c96711a31Bc65";
+  const USDC_C_CHAIN = "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E";
+  const now = () => BigInt(Math.floor(Date.now() / 1000));
+  const payment = (
+    from: `0x${string}`,
+    overrides: Partial<PaymentAuthorization> = {},
+  ): PaymentAuthorization => ({
+    chainId: FUJI_CHAIN_ID,
+    token: USDC_FUJI,
+    from,
+    to: "0x000000000000000000000000000000000000bEEF",
+    value: 10_000n,
+    validAfter: 0n,
+    validBefore: now() + 300n,
+    nonce: `0x${"ab".repeat(32)}`,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.stubEnv("AVAKIT_MAX_USDC_PAYMENT", "");
+  });
+
+  it("signs USDC's TransferWithAuthorization, which recovers to the wallet", async () => {
+    const env = { AVAKIT_DEPLOYER_KEY: generatePrivateKey() };
+    const signer = resolveSigner(fuji, env);
+    const authorization = payment(signer.address);
+    const signature = await signer.signPayment(authorization);
+    const { recoverTypedDataAddress } = await import("viem");
+    const recovered = await recoverTypedDataAddress({
+      domain: { name: "USD Coin", version: "2", chainId: fuji.id, verifyingContract: USDC_FUJI },
+      types: {
+        TransferWithAuthorization: [
+          { name: "from", type: "address" },
+          { name: "to", type: "address" },
+          { name: "value", type: "uint256" },
+          { name: "validAfter", type: "uint256" },
+          { name: "validBefore", type: "uint256" },
+          { name: "nonce", type: "bytes32" },
+        ],
+      },
+      primaryType: "TransferWithAuthorization",
+      message: authorization,
+      signature,
+    });
+    expect(recovered).toBe(signer.address);
+  });
+
+  it("refuses anything but a bounded USDC payment from itself, at the moment of signing", async () => {
+    const env = { AVAKIT_DEPLOYER_KEY: generatePrivateKey() };
+    const signer = resolveSigner(fuji, env);
+    const from = signer.address;
+    const cases: [Partial<PaymentAuthorization>, string][] = [
+      [{ token: USDC_C_CHAIN }, `the token ${USDC_C_CHAIN} is not USDC on chain 43113`],
+      [{ from: "0x000000000000000000000000000000000000dEaD" }, "which is not this wallet"],
+      [{ value: 0n }, "its amount is not above zero"],
+      [
+        { value: 100_001n },
+        "0.100001 USDC is more than the 0.1 USDC one payment may be (AVAKIT_MAX_USDC_PAYMENT)",
+      ],
+      [{ validAfter: now() + 3600n }, "it is not valid yet"],
+      [{ validBefore: now() - 1n }, "it has already expired"],
+      [{ validBefore: now() + 7200n }, "it would stay usable for more than 3600 seconds"],
+      [{ nonce: "0x1234" }, "its nonce is not 32 bytes"],
+    ];
+    for (const [overrides, why] of cases) {
+      const said = await failure(() => signer.signPayment(payment(from, overrides)));
+      expect(said, why).toContain("Refusing to sign this payment: ");
+      expect(said, why).toContain(why);
+      expect(said, why).toContain("Nothing was signed.");
+    }
+    // A chain this server does not pay on, for a signer of another chain.
+    expect(await failure(() => signer.signPayment(payment(from, { chainId: 1 })))).toContain(
+      "will not sign a payment on chain 1",
+    );
+  });
+
+  it("pays from the session test wallet on Fuji only", async () => {
+    const signer = resolveSigner(fuji, {});
+    expect(
+      await failure(() => signer.signPayment(payment(signer.address, { chainId: 43114 }))),
+    ).toContain("The session test wallet pays on Avalanche Fuji (chain 43113) only");
+    await expect(signer.signPayment(payment(signer.address))).resolves.toMatch(/^0x[0-9a-f]{130}$/);
+  });
+
+  it("will not sign a mainnet payment while the server environment has not allowed it", async () => {
+    const env = { AVAKIT_DEPLOYER_KEY: generatePrivateKey() };
+    const signer = resolveSigner(cChain, env);
+    const mainnet = payment(signer.address, { chainId: 43114, token: USDC_C_CHAIN });
+    expect(await failure(() => signer.signPayment(mainnet))).toContain(
+      "Refusing to sign a payment on Avalanche C-Chain (mainnet): AVAKIT_ALLOW_MAINNET=1 is not set",
+    );
+    vi.stubEnv("AVAKIT_ALLOW_MAINNET", "1");
+    await expect(signer.signPayment(mainnet)).resolves.toMatch(/^0x/);
   });
 });

@@ -21,6 +21,7 @@ catalogs:
 
 overrides:
   ws@8: 8.23.2
+  es-toolkit@1: 1.53.2
 
 importers:
 
@@ -46,10 +47,10 @@ importers:
     dependencies:
       '@avakit/core':
         specifier: ^0.2.4
-        version: 0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(typescript@6.0.3)(zod@4.6.7)
+        version: 0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(typescript@6.0.3)(zod@4.6.7)
       '@avakit/react':
         specifier: ^0.2.4
-        version: 0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(zod@4.6.7)
+        version: 0.2.4(22df0b009e07c5667071eded688d26d7)
       '@google/model-viewer':
         specifier: 4.4.0
         version: 4.4.0(three@0.183.2)
@@ -146,7 +147,7 @@ importers:
         version: link:../../packages/react
       '@web3auth/modal':
         specifier: 11.4.3
-        version: 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
+        version: 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
       lucide-react:
         specifier: 1.74.0
         version: 1.74.0(@types/react@19.3.0)(react@19.3.1)
@@ -201,7 +202,7 @@ importers:
         version: link:../../packages/react
       '@web3auth/modal':
         specifier: 11.4.3
-        version: 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
+        version: 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
       lucide-react:
         specifier: 1.74.0
         version: 1.74.0(@types/react@19.3.0)(react@19.3.1)
@@ -257,7 +258,7 @@ importers:
     devDependencies:
       '@web3auth/modal':
         specifier: 11.4.3
-        version: 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
+        version: 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
       tsup:
         specifier: 'catalog:'
         version: 8.5.1(@swc/core@1.16.22(@swc/helpers@0.5.23))(jiti@2.7.0)(postcss@8.5.33)(typescript@6.0.3)(yaml@2.9.1)
@@ -280,6 +281,9 @@ importers:
         specifier: 19.3.1
         version: 19.3.1
     devDependencies:
+      '@avakit/core':
+        specifier: workspace:*
+        version: link:../core
       '@inkjs/ui':
         specifier: 2.0.0
         version: 2.0.0(ink@7.1.1(@types/react@19.3.0)(react@19.3.1))
@@ -289,12 +293,21 @@ importers:
       '@types/react':
         specifier: 19.3.0
         version: 19.3.0
+      '@x402/core':
+        specifier: 2.34.0
+        version: 2.34.0
+      '@x402/evm':
+        specifier: 2.34.0
+        version: 2.34.0(typescript@6.0.3)
       tsup:
         specifier: 'catalog:'
         version: 8.5.1(@swc/core@1.16.22(@swc/helpers@0.5.23))(jiti@2.7.0)(postcss@8.5.33)(typescript@6.0.3)(yaml@2.9.1)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      viem:
+        specifier: 2.58.0
+        version: 2.58.0(typescript@6.0.3)(zod@4.6.7)
       vitest:
         specifier: 'catalog:'
         version: 4.1.12(@types/node@26.6.6)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
@@ -314,6 +327,12 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
+      '@x402/core':
+        specifier: 2.34.0
+        version: 2.34.0
+      '@x402/evm':
+        specifier: 2.34.0
+        version: 2.34.0(typescript@6.0.3)
       tsup:
         specifier: 'catalog:'
         version: 8.5.1(@swc/core@1.16.22(@swc/helpers@0.5.23))(jiti@2.7.0)(postcss@8.5.33)(typescript@6.0.3)(yaml@2.9.1)
@@ -3582,6 +3601,12 @@ packages:
     peerDependencies:
       '@babel/runtime': 7.x
 
+  '@x402/core@2.34.0':
+    resolution: {integrity: sha512-4cOv3NfmNOpiLVMY5H8EYPFOI6OXKds0DMZNlJX5jKkkO+352EoZjyUhsxMqTE0zXa5AQsFhby/a37o5gFJbtg==}
+
+  '@x402/evm@2.34.0':
+    resolution: {integrity: sha512-yzwV+88/pi1TLRkB9uzqaj3RFBwgbGbAxg3Eqe1tv13UBC9/c7qBcDQ5vX8XmyL22qhmtqrvgLiuzXgb4hEJ7w==}
+
   '@xrplf/isomorphic@1.0.2':
     resolution: {integrity: sha512-ncZUdMXr6VlSXtdoiDi0jTH+gBrgGxwVeEidhoegII3PmyErbQsyj6e+j7acmR4LW/lvBkPkzb9QzRfJH0n3rA==}
     engines: {node: '>=18.0.0'}
@@ -4097,9 +4122,6 @@ packages:
   es-object-atoms@1.1.2:
     resolution: {integrity: sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw==}
     engines: {node: '>= 0.4'}
-
-  es-toolkit@1.45.1:
-    resolution: {integrity: sha512-/jhoOj/Fx+A+IIyDNOvO3TItGmlMKhtX8ISAHKE90c4b/k1tqaqEZ+uUqfpU8DMnW5cgNJv606zS55jGvza0Xw==}
 
   es-toolkit@1.53.2:
     resolution: {integrity: sha512-iUqZ+NlwH4jUgRmXZUxFBsV/9762TQEa1O4IXLFBmDEjVHScBytKuseX23I0+v9ShZ5MYxEx6WKNzm6IPnex8g==}
@@ -5566,6 +5588,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-fest@5.10.0:
     resolution: {integrity: sha512-NoSdpq/WEiAg5sjmBkmV/hfxv6HJH4NqPNrqjtSO5CwRmpsDfaf4begxW34KdJykH/l1yHtwBWQkCRdoXO8mPA==}
@@ -6006,12 +6029,12 @@ snapshots:
 
   '@asamuzakjp/nwsapi@2.3.9': {}
 
-  '@avakit/core@0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(typescript@6.0.3)(zod@4.6.7)':
+  '@avakit/core@0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(typescript@6.0.3)(zod@4.6.7)':
     dependencies:
       viem: 2.58.0(typescript@6.0.3)(zod@4.6.7)
     optionalDependencies:
       '@coinbase/wallet-sdk': 4.4.0(typescript@6.0.3)(zod@4.6.7)
-      '@web3auth/modal': 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
+      '@web3auth/modal': 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)
     transitivePeerDependencies:
       - bufferutil
       - mppx
@@ -6019,9 +6042,9 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@avakit/react@0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(zod@4.6.7)':
+  '@avakit/react@0.2.4(22df0b009e07c5667071eded688d26d7)':
     dependencies:
-      '@avakit/core': 0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(typescript@6.0.3)(zod@4.6.7)
+      '@avakit/core': 0.2.4(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7))(typescript@6.0.3)(zod@4.6.7)
       '@radix-ui/react-dialog': 1.3.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1
       clsx: 2.1.1
@@ -7561,7 +7584,7 @@ snapshots:
 
   '@scure/bip32@1.7.0':
     dependencies:
-      '@noble/curves': 1.9.1
+      '@noble/curves': 1.9.7
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
 
@@ -9122,7 +9145,7 @@ snapshots:
       '@walletconnect/types': 2.26.0
       '@walletconnect/utils': 2.26.0(typescript@6.0.3)(zod@4.6.7)
       '@walletconnect/window-getters': 1.0.1
-      es-toolkit: 1.45.1
+      es-toolkit: 1.53.2
       events: 3.3.0
       uint8arrays: 3.1.1
     transitivePeerDependencies:
@@ -9384,7 +9407,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)':
+  '@web3auth/modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/client@1.7.0(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1)))(@solana/kit@6.10.0(typescript@6.0.3))(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/node@26.6.6)(@types/react@19.3.0)(@vitest/coverage-v8@4.1.12(vitest@4.1.12))(@x402/evm@2.34.0(typescript@6.0.3))(jsdom@29.1.1(@noble/hashes@2.4.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))(zod@4.6.7)':
     dependencies:
       '@babel/runtime': 7.29.14
       '@hcaptcha/react-hcaptcha': 2.2.0
@@ -9393,7 +9416,7 @@ snapshots:
       '@toruslabs/base-controllers': 9.15.0(@babel/runtime@7.29.14)(@sentry/core@10.78.0)(color@5.0.3)(typescript@6.0.3)(zod@4.6.7)
       '@toruslabs/http-helpers': 9.0.0(@babel/runtime@7.29.14)(@sentry/core@10.78.0)
       '@web3auth/auth': 11.8.3(@babel/runtime@7.29.14)(@sentry/core@10.78.0)(color@5.0.3)
-      '@web3auth/no-modal': 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(color@5.0.3)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(zod@4.6.7)
+      '@web3auth/no-modal': 11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(@x402/evm@2.34.0(typescript@6.0.3))(color@5.0.3)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(zod@4.6.7)
       '@web3auth/ws-embed': 6.1.0(@babel/runtime@7.29.14)(@sentry/core@10.78.0)(color@5.0.3)(typescript@6.0.3)(zod@4.6.7)
       bowser: 2.15.0
       classnames: 2.5.1
@@ -9463,7 +9486,7 @@ snapshots:
       - vite
       - zod
 
-  '@web3auth/no-modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(color@5.0.3)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(zod@4.6.7)':
+  '@web3auth/no-modal@11.4.3(@babel/runtime@7.29.14)(@coinbase/wallet-sdk@4.4.0(typescript@6.0.3)(zod@4.6.7))(@sentry/core@10.78.0)(@solana/sysvars@6.10.0(typescript@6.0.3))(@types/react@19.3.0)(@x402/evm@2.34.0(typescript@6.0.3))(color@5.0.3)(react@19.3.1)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(viem@2.58.0(typescript@6.0.3)(zod@4.6.7))(zod@4.6.7)':
     dependencies:
       '@babel/runtime': 7.29.14
       '@metamask/connect-evm': 2.1.1
@@ -9501,6 +9524,7 @@ snapshots:
       xrpl: 2.15.0
     optionalDependencies:
       '@coinbase/wallet-sdk': 4.4.0(typescript@6.0.3)(zod@4.6.7)
+      '@x402/evm': 2.34.0(typescript@6.0.3)
       react: 19.3.1
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -9559,6 +9583,21 @@ snapshots:
       - typescript
       - utf-8-validate
       - zod
+
+  '@x402/core@2.34.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@x402/evm@2.34.0(typescript@6.0.3)':
+    dependencies:
+      '@x402/core': 2.34.0
+      viem: 2.58.0(typescript@6.0.3)(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - bufferutil
+      - mppx
+      - typescript
+      - utf-8-validate
 
   '@xrplf/isomorphic@1.0.2':
     dependencies:
@@ -10053,8 +10092,6 @@ snapshots:
   es-object-atoms@1.1.2:
     dependencies:
       es-errors: 1.3.0
-
-  es-toolkit@1.45.1: {}
 
   es-toolkit@1.53.2: {}
 
@@ -10924,7 +10961,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@6.0.3)(zod@4.6.7)
+      abitype: 1.3.0(typescript@6.0.3)(zod@4.6.7)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 6.0.3

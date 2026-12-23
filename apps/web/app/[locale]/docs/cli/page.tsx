@@ -10,7 +10,7 @@ export const metadata: Metadata = pageMetadata({
   route: "/docs/cli",
   title: "create-avalanche-app",
   description:
-    "Scaffold an Avalanche dapp with one command: eight templates, a wallet chooser, and AI context files.",
+    "Scaffold an Avalanche dapp with one command: nine templates, a wallet chooser, and AI context files.",
 });
 
 const OFFICIAL_FAUCET = "https://build.avax.network/console/primary-network/faucet";
@@ -196,10 +196,11 @@ export default function CliDocs() {
       <H2>Options</H2>
       <CodeBlock
         code={`-t, --template <id>     minimal | nft-mint | token-gated-app | erc20-token |
-                        icm-messenger | eerc-token | l1-launch | token-bridge
+                        x402-api | icm-messenger | eerc-token | l1-launch |
+                        token-bridge
                         experimental: icm-messenger, token-bridge, l1-launch
 -c, --chain <id>        fuji | c-chain        (default: fuji)
-                        c-chain (mainnet) only with: minimal
+                        c-chain (mainnet) only with: minimal, x402-api
     --pm <manager>      pnpm | npm | yarn | bun
                         (default: the one you ran this with, else npm)
 -y, --yes               skip prompts (non-interactive)

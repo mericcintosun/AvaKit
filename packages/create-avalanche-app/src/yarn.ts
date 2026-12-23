@@ -24,8 +24,9 @@ nodeLinker: node-modules
 
 const YARNRC = `# Settings for Yarn 1.
 # ignore-engines: Yarn 1 stops at a package that asks for a newer Node.js than yours, where
-#   the other package managers print a warning at most. Packages behind the social login
-#   SDK ask for Node.js 24.22 or newer, although this app builds and runs on Node.js 22.
+#   the other package managers print a warning at most. In an app with social login,
+#   packages behind its SDK ask for Node.js 24.22 or newer, although the app builds and
+#   runs on Node.js 22.
 ignore-engines true
 `;
 

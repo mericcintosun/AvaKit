@@ -1,13 +1,13 @@
 # Is the npm 10 workaround in scaffolded apps still needed?
 #
-# Every app create-avalanche-app scaffolds ships an .npmrc with
-# `legacy-peer-deps=true`. Without it, npm 10, the npm that ships with
+# Every app create-avalanche-app scaffolds with social login ships an .npmrc
+# with `legacy-peer-deps=true`. Without it, npm 10, the npm that ships with
 # Node.js 22, stops while installing the app with "Cannot read properties of
-# null (reading 'edgesOut')": @web3auth/modal, the social login SDK every app
-# includes, lists vitest among its runtime dependencies, and npm 10 crashes on
-# the peer dependencies that brings in (docs/KNOWN-GAPS.md, "Dependencies").
+# null (reading 'edgesOut')": @web3auth/modal, the social login SDK, lists
+# vitest among its runtime dependencies, and npm 10 crashes on the peer
+# dependencies that brings in (docs/KNOWN-GAPS.md, "Dependencies").
 #
-# Once a week this scaffolds every template from this checkout on Node.js 22,
+# Once a week this scaffolds those templates from this checkout on Node.js 22,
 # takes `legacy-peer-deps` out of the app's .npmrc, moves @web3auth/modal to
 # its latest release and runs `npm install --ignore-scripts` with an empty npm
 # cache, the way a new machine would. The crash happens while npm works out the
@@ -137,6 +137,7 @@ jobs:
 
           passing=true
           workaround=false
+          checked=""
           rows=""
           for id in $templates; do
             app="$work/$id"
@@ -145,6 +146,12 @@ jobs:
               echo "::error title=$id::Scaffolding failed, so nothing was checked."
               exit 1
             fi
+
+            # An app without the social login SDK has nothing to check.
+            if ! grep -q '"@web3auth/modal"' "$app/package.json"; then
+              continue
+            fi
+            checked="${checked:+$checked, }$id"
 
             # Only the workaround comes out; anything else in the file stays.
             if [ -f "$app/.npmrc" ] && grep -q '^legacy-peer-deps=true' "$app/.npmrc"; then
@@ -225,7 +232,7 @@ jobs:
             echo "vitest=$vitest"
             echo "node=$node_version"
             echo "npm=$npm_version"
-            echo "templates=${templates// /, }"
+            echo "templates=$checked"
           } >> "$GITHUB_OUTPUT"
 
   report:
@@ -287,9 +294,9 @@ jobs:
 
           issue="$RUNNER_TEMP/issue.md"
           cat > "$issue" <<'EOF'
-          npm 10 now installs every scaffolded app without the workaround, `legacy-peer-deps=true` in the apps' `.npmrc`.
+          npm 10 now installs every scaffolded app with social login without the workaround, `legacy-peer-deps=true` in the apps' `.npmrc`.
 
-          On __DATE__, [this run](__RUN_URL__) scaffolded every template (__TEMPLATES__) on Node.js __NODE__ with npm __NPM__, took `legacy-peer-deps=true` out of each app's `.npmrc`, moved `@web3auth/modal` to __WEB3AUTH__ (the scaffolder pins __PINNED__) and ran `npm install --ignore-scripts`. It passed for every one.
+          On __DATE__, [this run](__RUN_URL__) scaffolded every template with social login (__TEMPLATES__) on Node.js __NODE__ with npm __NPM__, took `legacy-peer-deps=true` out of each app's `.npmrc`, moved `@web3auth/modal` to __WEB3AUTH__ (the scaffolder pins __PINNED__) and ran `npm install --ignore-scripts`. It passed for every one.
 
           __VITEST_NOTE__
 
@@ -297,7 +304,7 @@ jobs:
 
           __VITEST_ITEM__- [ ] If __WEB3AUTH__ is newer than __PINNED__, move every pin of `@web3auth/modal` to it in one change: `WEB3AUTH_MODAL_VERSION` in `packages/create-avalanche-app/src/api.ts`, the devDependency of `@avakit/core`, and the examples.
           - [ ] Delete `packages/create-avalanche-app/templates/*/npmrc` and the `npmrc` entry of `RENAME_SEGMENT` in `packages/create-avalanche-app/src/scaffold.ts`.
-          - [ ] Update the tests that expect the file: "gives every app the .npmrc that lets npm 10 install it" and the dot-file list in `api.test.ts`, and `scaffold.test.ts`.
+          - [ ] Update the tests that expect the file: "gives the apps with the social login SDK, and no other, the .npmrc that lets npm 10 install it" in `api.test.ts`, and `scaffold.test.ts`.
           - [ ] Build one app with npm on Node.js 22 before the release. After it, the Node 22 leg of `e2e-fuji.yml` does the same with the published packages.
           - [ ] Take the entry out of `docs/KNOWN-GAPS.md`, add a changeset for `create-avalanche-app` and `@avakit/mcp`, and delete `.github/workflows/web3auth-npm10-check.yml`.
 

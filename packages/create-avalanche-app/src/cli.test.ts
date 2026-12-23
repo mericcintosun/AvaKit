@@ -146,6 +146,17 @@ describe("create-avalanche-app (non-interactive)", () => {
     );
   });
 
+  it("says what an app needs set before it does its job, on its own line before `dev`", async () => {
+    // x402-api starts without it, but its paid route answers 503 until it knows who is paid.
+    const result = await invoke(["app", "--template", "x402-api", "--yes", "--no-install"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      "Done. Next steps:\n  cd app\n  npm install\n" +
+        "  Copy .env.example to .env.local and set X402_PAY_TO in it: the address that receives the USDC (an address, not a key)\n" +
+        "  npm run dev\n",
+    );
+  });
+
   it("rejects an unknown --pm before creating anything", async () => {
     const result = await invoke(["app", "--yes", "--pm", "/usr/local/bin/pnpm"]);
     expect(result.code).toBe(1);

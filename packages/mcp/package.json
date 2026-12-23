@@ -30,6 +30,8 @@
     "@avakit/core": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "catalog:",
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0",
     "tsup": "catalog:",
     "typescript": "catalog:",
     "viem": "2.58.0",

@@ -124,19 +124,48 @@ deployed commit.
    - Evidence: `packages/create-avalanche-app/templates/eerc-token/app/providers.tsx:133`;
      `packages/core/src/chains.ts` (`rpcUrls`).
    - Closes when: `eerc-token` builds its wagmi transport with `getRpcTransport`.
-7. **The MCP spending limits count AVAX only.** *Low.* From `@avakit/mcp` 0.4.0 every
-   transaction is held to caps per call, session and day, a list of allowed functions, a fee
-   cap and a person's confirmation above a threshold, and every decision is in a
-   hash-chained audit log. Those caps count AVAX: a token transfer or approval sends none,
-   so it is bounded only by the list of functions and, with `AVAKIT_CONFIRM_ABOVE=0`, by a
-   person. There are no token (USDC) caps and no list of payment hosts yet. The day's
-   limit is counted from audit files, so it lasts across restarts only while the agent
-   cannot write that folder. A contract the server deployed can still pass on the calls
-   and the AVAX it receives.
+7. **The MCP spending limits do not count tokens a contract call moves.** *Low.* From
+   `@avakit/mcp` 0.4.0 every transaction is held to caps per call, session and day, a list
+   of allowed functions, a fee cap and a person's confirmation above a threshold, and every
+   decision is in a hash-chained audit log. Those caps count AVAX: a token transfer or
+   approval sent with `write_contract` sends none, so it is bounded only by the list of
+   functions and, with `AVAKIT_CONFIRM_ABOVE=0`, by a person. x402 payments, from 0.5.0,
+   have USDC caps and a list of hosts of their own, but they cover `x402_pay` only. The
+   day's limits are counted from audit files, so they last across restarts only while the
+   agent cannot write that folder. A contract the server deployed can still pass on the
+   calls and the AVAX it receives.
    - Evidence: `packages/mcp/src/policy/`; `packages/mcp/README.md`, "Spending limits, a
-     person's confirmation and the audit log".
-   - Closes when: token caps and an allowlist of payment hosts ship with the server's
-     payment tools.
+     person's confirmation and the audit log" and "Paying x402 APIs in USDC".
+   - Closes when: `write_contract` reads the token amounts a call moves (transfers and
+     approvals of known tokens at least) and holds them to the USDC caps.
+   - Also: the audit folder's lock (`.lock`, `packages/mcp/src/policy/authorize.ts`) is
+     taken over when it is older than 30 seconds, by removing it and creating a new one.
+     Two servers that find a stale lock at the same moment can both go on, so with a
+     crashed or suspended server holding the lock, the day's limit can be passed by one
+     transaction or payment. Closes when the takeover is atomic (a lock that carries its
+     holder's token, and a takeover that checks it).
+   - Also: when an earlier payment from the last 24 hours settled without its call saying so,
+     the next `x402_pay` for the same thing says that once and pays nothing. A client that
+     closes the connection while that call is still asking the chain never hears it, but the
+     log counts it as said (`settled_since`, `packages/mcp/src/policy/payments.ts`), so a call
+     from a new session pays again. Nor does the server notice a client that gives up on a
+     call without cancelling it, as version 1 of the MCP Python SDK does after a timeout: the
+     same call made again pays again. In both cases the limits hold, and only the answer to
+     the new payment says that there was an earlier one (`otherPayments`); an error, when
+     what the new payment paid for does not arrive, does not. Closes when a payment counts as
+     told only once the same client has asked for something else after it.
+   - Also: the last look before a payment's signature leaves goes by this machine's clock.
+     When that clock runs ahead, the offer lasts only seconds, two calls for it overlap and
+     the chain takes longer to answer than the offer lasts, a second signature can leave
+     while the first can still be used. Closes when that look also stops for an earlier
+     payment the call has not asked the chain about (`recordAuthorized`,
+     `packages/mcp/src/policy/payments.ts`).
+   - Also: an app from the `x402-api` template settles a payment whose client has stopped
+     waiting. With `X402_SETTLER_KEY` it answers `settlement_pending` for one it cannot see on
+     chain within about two minutes, and does not look it up later by itself
+     (`packages/create-avalanche-app/templates/x402-api/lib/facilitator.ts`): the client has
+     to check the transaction the answer names. Closes when the template passes over a payment
+     whose client is gone, and accepts one that is sent again after it has settled.
 
 ## Validation
 
@@ -155,7 +184,7 @@ deployed commit.
       (`.github/ISSUE_TEMPLATE/first-run-report.yml`), with public transaction links.
 10. **The browser tests cover one template, and nobody signs in.** *Low.* `apps/web/e2e`
     drives avakit.dev/new and a scaffolded `nft-mint` app on a local chain on every pull
-    request, and /new on Fuji daily. The other seven templates are built in CI, not clicked
+    request, and /new on Fuji daily. The other eight templates are built in CI, not clicked
     through. The social login test stops at Web3Auth's sign-in page.
     - Evidence: `apps/web/e2e/README.md`; `.github/workflows/e2e-browser.yml`.
     - Closes when: the other Fuji templates have specs, and a Google sign-in that ends in a
@@ -180,23 +209,26 @@ deployed commit.
 13. **Scaffolded apps carry an npm 10 workaround.** *Medium.* `@web3auth/modal` lists vitest
     among its runtime dependencies, and the peer dependencies that brings in make npm 10, the
     npm of Node.js 22, crash with "Cannot read properties of null (reading 'edgesOut')".
-    Every template therefore ships an `.npmrc` with `legacy-peer-deps=true`, which also stops
-    npm from checking the app's other peer dependencies.
-    - Evidence: line 7 of every template's `npmrc`;
-      `.github/workflows/web3auth-npm10-check.yml`, which each Monday scaffolds every
-      template, takes the workaround out, moves `@web3auth/modal` to its latest release and
-      installs the app with npm 10, and opens an issue labelled `web3auth-workaround` once
-      every install passes.
+    The five templates with social login therefore ship an `.npmrc` with
+    `legacy-peer-deps=true`, which also stops npm from checking the app's other peer
+    dependencies. The other four do not install the SDK.
+    - Evidence: line 7 of those templates' `npmrc`;
+      `.github/workflows/web3auth-npm10-check.yml`, which each Monday scaffolds them, takes
+      the workaround out, moves `@web3auth/modal` to its latest release and installs the app
+      with npm 10, and opens an issue labelled `web3auth-workaround` once every install
+      passes.
     - Closes when: that issue opens. Follow its checklist, which removes the templates'
       `npmrc`, this entry and the workflow.
-14. **`pnpm audit` reports three advisories below high.** *Low.* `uuid` (moderate,
+14. **`pnpm audit` reports four advisories below high.** *Low.* `uuid` (moderate,
     GHSA-w5hq-g745-h8pq) and `elliptic` (low, GHSA-848j-6mx2-7j84, no patched release) come
-    in through `@web3auth/modal`, which every scaffolded app installs. `esbuild` (low,
+    in through `@web3auth/modal`, which every app with social login installs. `esbuild` (low,
     GHSA-g7r4-m6w7-qqqr, its dev server on Windows) comes in through `tsup`, at build time
-    only. CI fails only on high or critical. The Workers' lockfiles have none.
+    only. `hono` (low, GHSA-fchq-xxfc-3c5m) comes in through `@modelcontextprotocol/sdk`, for
+    the HTTP transports that `@avakit/mcp` does not use, and is not in what it publishes. CI
+    fails only on high or critical. The Workers' lockfiles have none.
     - Evidence: `pnpm audit`; `npm audit` in `services/faucet` and `services/telemetry`.
-    - Closes when: Web3Auth's dependencies move to patched versions, and tsup to esbuild
-      0.28.1 or later.
+    - Closes when: Web3Auth's dependencies move to patched versions, tsup to esbuild
+      0.28.1 or later, and the lockfile to hono 4.13.26 or later.
 15. **Major upgrades are pending.** *Low.* The repository is on TypeScript 6, Vitest 4,
     Vite 7 (Studio's UI), tsup 8, Ink 7, framer-motion 12 (the website) and wagmi 2
     (`eerc-token`, which the eERC SDK holds on 2.x). On 2026-11-22 npm had TypeScript 7,
@@ -238,7 +270,7 @@ Low-severity debt, each checked in the code on 2026-11-22.
 | `humanizeError` also matches wallet errors by their wording | `packages/react/src/utils.ts:105` | errors are mapped by code only |
 | The Web3Auth SDK is typed structurally, so an SDK change can break the adapter without a type error | `packages/core/src/adapters/web3auth.ts:59` | the adapter is type-checked against the SDK |
 | `ReadContractParams` and `ChainRef` are not exported from the package entry | `packages/core/src/index.ts:42-61` | both are exported |
-| `estimate_gas` and `read_chain` give AVAX as `Number(wei) / 1e18`; the wei next to it is exact | `packages/mcp/src/server.ts:324` and `:399` | `formatEther`, as `wallet_status` does |
+| `estimate_gas` and `read_chain` give AVAX as `Number(wei) / 1e18`; the wei next to it is exact | `packages/mcp/src/server.ts:532` and `:607` | `formatEther`, as `wallet_status` does |
 | `token-bridge` clears its "in flight" banner after a fixed 12 seconds | `packages/create-avalanche-app/templates/token-bridge/components/demo.tsx:162` | it waits for the remote balance to change |
 | `docs/04-adr.md` still lists an AvaCloud WaaS adapter, which was never built | `docs/04-adr.md:14` | the ADR is amended |
 | The animation rule is checked in the templates only: Studio's UI and the website run CSS keyframe animations of their own | `packages/studio/ui/src/components/BootSplash.tsx:109`, `packages/studio/ui/src/index.css:84`, `apps/web/app/[locale]/new/live-demo.tsx:155` | they move to Framer Motion, or `docs/11-conventions.md` names them |

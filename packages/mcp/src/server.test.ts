@@ -33,14 +33,14 @@ const TOOLS = [
   "wallet_status",
   "write_contract",
 ]
-  .concat("agent_activity")
+  .concat("agent_activity", "x402_quote", "x402_pay")
   .sort();
 
-/** The tools that put a signature on something. */
+/** The tools that put a signature on a transaction. */
 const SIGNING_TOOLS = ["deploy_contract", "write_contract"];
 
 describe("the tool surface", () => {
-  it("exposes exactly the nine documented tools", async () => {
+  it("exposes exactly the eleven documented tools", async () => {
     const { tools } = await mcp.client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS);
     for (const tool of tools) {
@@ -52,7 +52,7 @@ describe("the tool surface", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     // The table under "## Tools"; the tables of arguments further down are not it.
     const section = readme.split(/^## /m).find((part) => part.startsWith("Tools\n")) ?? "";
-    const documented = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((match) => match[1]);
+    const documented = [...section.matchAll(/^\| `([a-z0-9_]+)` \|/gm)].map((match) => match[1]);
     expect(documented.sort()).toEqual(TOOLS);
   });
 
@@ -71,6 +71,21 @@ describe("the tool surface", () => {
       expect(tool.inputSchema.type, tool.name).toBe("object");
       expect(tool.inputSchema.additionalProperties, tool.name).toBe(false);
     }
+  });
+
+  it("offers every template list_templates returns, in scaffold_app's schema and description", async () => {
+    // A template the enum leaves out is one the server refuses to create while
+    // its own list_templates and get_context tell the agent to ask for it.
+    const { tools } = await mcp.client.listTools();
+    const scaffold = tools.find((tool) => tool.name === "scaffold_app");
+    const options = scaffold?.inputSchema.properties as Record<string, { enum?: string[] }>;
+    const templates = (await mcp.call("list_templates"))
+      .json<{ id: string }[]>()
+      .map((template) => template.id)
+      .sort();
+    expect([...(options.template?.enum ?? [])].sort()).toEqual(templates);
+    const named = /from a template \(([^)]+)\)/.exec(scaffold?.description ?? "")?.[1];
+    expect(named?.split(", ").sort()).toEqual(templates);
   });
 
   it("tells the model to leave the repository-only `local` option alone", async () => {
@@ -130,7 +145,7 @@ describe("the tool surface", () => {
     ]) {
       expect(annotations[name], name).toEqual({ readOnlyHint: true });
     }
-    for (const name of SIGNING_TOOLS) {
+    for (const name of [...SIGNING_TOOLS, "x402_pay"]) {
       expect(annotations[name], name).toEqual({
         readOnlyHint: false,
         destructiveHint: false,
@@ -138,6 +153,8 @@ describe("the tool surface", () => {
         openWorldHint: true,
       });
     }
+    // It signs nothing, but it does reach a server elsewhere.
+    expect(annotations.x402_quote).toEqual({ readOnlyHint: true, openWorldHint: true });
     expect(annotations.scaffold_app).toEqual({
       readOnlyHint: false,
       destructiveHint: false,
@@ -167,14 +184,19 @@ describe("the documentation", () => {
       "AVAKIT_ALLOW_MAINNET",
       "AVAKIT_AUDIT_DIR",
       "AVAKIT_CONFIRM_ABOVE",
+      "AVAKIT_CONFIRM_USDC_ABOVE",
       "AVAKIT_DEPLOYER_KEY",
       "AVAKIT_FAUCET_URL",
       "AVAKIT_MAX_FEE",
       "AVAKIT_MAX_SPEND_DAY",
       "AVAKIT_MAX_SPEND_SESSION",
+      "AVAKIT_MAX_USDC_DAY",
+      "AVAKIT_MAX_USDC_PAYMENT",
+      "AVAKIT_MAX_USDC_SESSION",
       "AVAKIT_MAX_VALUE",
       "AVAKIT_MCP_ROOT",
       "AVAKIT_METHOD_ALLOWLIST",
+      "AVAKIT_PAYMENT_HOSTS",
       "AVAKIT_TEST_WALLET",
       "AVAKIT_WRITE_ALLOWLIST",
     ]);
@@ -251,6 +273,7 @@ describe("list_templates", () => {
       "nft-mint",
       "token-bridge",
       "token-gated-app",
+      "x402-api",
     ]);
     for (const template of templates) {
       expect(template.chains, template.id).toContain("fuji");
@@ -346,13 +369,32 @@ describe("scaffold_app", () => {
   });
 
   it("lists no artifacts, and suggests no deploy, for a template without a contract to deploy", async () => {
-    for (const template of ["minimal", "eerc-token", "token-bridge"]) {
+    for (const template of ["minimal", "eerc-token", "token-bridge", "x402-api"]) {
       const result = await mcp.call("scaffold_app", { name: `app-${template}`, template });
       expect(result.isError, template).toBe(false);
       const created = result.json<Scaffolded>();
       expect(created.artifacts, template).toEqual([]);
       expect(created.nextSteps.join("\n"), template).not.toContain("deploy_contract");
       expect(created.nextSteps.at(-1), template).toBe("npm run dev");
+    }
+  });
+
+  it("says what an app still needs set, before the step that starts it, on either chain", async () => {
+    // Without X402_PAY_TO the paid route answers 503, so an agent that ran only
+    // the commands had an API nobody could pay.
+    for (const chain of ["fuji", "c-chain"]) {
+      const result = await mcp.call("scaffold_app", {
+        name: `paid-${chain}`,
+        template: "x402-api",
+        chain,
+      });
+      expect(result.isError, chain).toBe(false);
+      expect(result.json<Scaffolded>().nextSteps, chain).toEqual([
+        `cd paid-${chain}`,
+        "npm install",
+        "Copy .env.example to .env.local and set X402_PAY_TO in it: the address that receives the USDC (an address, not a key)",
+        "npm run dev",
+      ]);
     }
   });
 
@@ -518,6 +560,7 @@ describe("wallet_status", () => {
       chain: "fuji",
       balanceWei: "1234500000000000000",
       balanceAvax: "1.2345",
+      balanceUsdc: "0",
     });
 
     const onMainnet = await mcp.call("wallet_status", { chain: "c-chain" });
@@ -527,6 +570,7 @@ describe("wallet_status", () => {
       chain: "c-chain",
       balanceWei: "7",
       balanceAvax: "0.000000000000000007",
+      balanceUsdc: "0",
       // A wallet is one of the three things a mainnet call needs.
       note: "A call on Avalanche C-Chain also needs confirm:true and AVAKIT_ALLOW_MAINNET=1 in the server environment, which is not set.",
     });
@@ -535,9 +579,12 @@ describe("wallet_status", () => {
       note: expect.stringMatching(/which is set\.$/),
     });
 
-    // It only looked: a balance read per call, and nothing else on either chain.
-    expect(net.fuji.calls.map((call) => call.method)).toEqual(["eth_getBalance"]);
-    expect([...new Set(net.cChain.calls.map((call) => call.method))]).toEqual(["eth_getBalance"]);
+    // It only looked: two balance reads per call (AVAX, then USDC), and nothing else on either chain.
+    expect(net.fuji.calls.map((call) => call.method)).toEqual(["eth_getBalance", "eth_call"]);
+    expect([...new Set(net.cChain.calls.map((call) => call.method))]).toEqual([
+      "eth_getBalance",
+      "eth_call",
+    ]);
     expect(net.faucet.requests).toEqual([]);
   });
 
@@ -589,6 +636,12 @@ describe("get_context", () => {
         "`confirm: true` in the call, and `AVAKIT_ALLOW_MAINNET=1` in the server's environment.",
     );
     expect(text).toContain("The session test wallet is never used on mainnet.");
+    // (what a transaction needs is said with the transactions, not under the payments) …
+    const deploying = text.split("## Deploying and calling contracts from this MCP server")[1];
+    const [transactions, payments] = (deploying ?? "").split("## Paying x402 APIs");
+    expect(transactions).toContain('Mainnet (`chain: "c-chain"`) needs all three');
+    expect(transactions).toContain("If the AvaKit faucet refuses");
+    expect(payments?.split("\n## ")[0]).not.toContain("faucet refuses");
     // … and minting is done with write_contract.
     expect(text).toContain(
       "Minting, like every other state-changing call, is done with `write_contract`.",

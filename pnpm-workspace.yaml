@@ -15,3 +15,7 @@ catalog:
 # they ask for 8.23.2 or newer themselves.
 overrides:
   ws@8: 8.23.2
+  # The same for @walletconnect/core, which pins es-toolkit 1.45.1 exactly
+  # (GHSA-mc5p-3gj7-h877). It only calls isEqual, not the function the advisory
+  # is about. Remove this once it asks for 1.53.1 or newer itself.
+  es-toolkit@1: 1.53.2
