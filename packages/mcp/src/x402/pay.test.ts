@@ -94,6 +94,44 @@ async function audit(): Promise<AuditEntry[]> {
 
 const events = async () => (await audit()).map((entry) => entry.event);
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Wait, in real time, until `done` says so. */
+async function until(done: () => Promise<boolean>): Promise<void> {
+  for (let waited = 0; waited < 3000 && !(await done()); waited += 20) await wait(20);
+}
+
+/** The package's clock and the machine's, moved by the test. */
+async function setClock(): Promise<{ now: number }> {
+  const { clock } = await import("../time.js");
+  const time = { now: clock.now() };
+  vi.spyOn(clock, "now").mockImplementation(() => time.now);
+  vi.spyOn(Date, "now").mockImplementation(() => time.now);
+  return time;
+}
+
+/** What the seller was sent as its payment number `index`. */
+const authorizationOf = (index: number) =>
+  (seller.payments.at(index)?.payload as { authorization: { nonce: `0x${string}` } }).authorization;
+
+/** The log of another server process on this machine. */
+async function otherLog() {
+  const { AuditLog } = await import("../policy/audit.js");
+  return new AuditLog(process.env.AVAKIT_AUDIT_DIR as string, 1_600_000_000_000);
+}
+
+/** The fields of an `authorized` entry for the resource the tests pay for. */
+const sameThing = () => ({
+  event: "authorized" as const,
+  chainId: fuji.id,
+  chain: fuji.name,
+  signer: payer as string,
+  url: URL_PAID,
+  payTo: getAddress(SELLER),
+  asset: USDC_FUJI,
+  amount: "10000",
+});
+
 describe("x402_pay, when everything is in order", () => {
   it("pays the seller in USDC on Fuji, checks the settlement on chain, and returns the answer", async () => {
     const result = await pay();
@@ -209,6 +247,12 @@ describe("x402_quote", () => {
     ]);
     vi.stubEnv("AVAKIT_ALLOW_MAINNET", "1");
     expect(await payable()).toEqual([true, true]);
+    // A key that is not one signs nothing, and is not quoted.
+    vi.stubEnv("AVAKIT_DEPLOYER_KEY", "0x1234");
+    const notAKey = expect.stringMatching(
+      /^AVAKIT_DEPLOYER_KEY is not a valid private key: (?!.*0x1234)/,
+    );
+    expect(await payable()).toEqual([notAKey, notAKey]);
     // Without a key of the person's own, Fuji has the session test wallet and mainnet has none.
     vi.stubEnv("AVAKIT_DEPLOYER_KEY", "");
     expect(await payable()).toEqual([true, expect.stringContaining("No deployer key found.")]);
@@ -520,6 +564,26 @@ describe("how much x402_pay may pay", () => {
     expect(decisions.filter((decision) => decision === "open_payment")).toHaveLength(2);
   });
 
+  it("says that the query is not compared when it holds back a call for another one, which can pay once the first has answered", async () => {
+    const answer = seller.handle.bind(seller);
+    seller.handle = async (url, init) => {
+      // A chain takes a moment to settle a payment.
+      if (new Headers(init?.headers).has("PAYMENT-SIGNATURE")) await wait(30);
+      return answer(url, init);
+    };
+    const paris = () => pay({ url: `${URL_PAID}?city=Paris` });
+    const [first, second] = await Promise.all([pay({ url: `${URL_PAID}?city=Istanbul` }), paris()]);
+    expect(first.json()).toMatchObject({ settled: true });
+    expect(second.isError).toBe(true);
+    expect(second.text).toContain(
+      "Only the address is compared, not the method, the query or the body: if that payment was " +
+        "for something else there and its call is still running, call again once it has answered. " +
+        "Nothing was signed or paid.",
+    );
+    expect((await paris()).json()).toMatchObject({ settled: true });
+    expect(seller.payments).toHaveLength(2);
+  });
+
   it("says once that an earlier payment settled after all, before or after it expired, and then pays", async () => {
     const { clock } = await import("../time.js");
     let ahead = 0;
@@ -546,7 +610,7 @@ describe("how much x402_pay may pay", () => {
       const told = await pay();
       expect(told.isError).toBe(true);
       expect(told.text).toMatch(
-        /^Not paying http:\/\/localhost:3000\/api\/paid again yet: the payment of 0\.01 USDC to 0x0+bEEF signed at \S+ had not been seen to settle, and it has since: USDC's contract says its authorization was used, so that money has left the wallet\. If what it paid for never came, calling x402_pay again pays a second time\. Nothing was signed or paid\.$/,
+        /^Not paying http:\/\/localhost:3000\/api\/paid again yet: an earlier payment for it has settled\. USDC's contract says that the authorization of 0\.01 USDC to 0x0+bEEF, signed at \S+, was used, so that money has left the wallet\. If what it paid for never came, calling x402_pay again pays a second time\. Nothing was signed or paid\.$/,
       );
       expect((await audit()).at(-1)).toMatchObject({
         event: "refused",
@@ -600,9 +664,9 @@ describe("how much x402_pay may pay", () => {
     const result = await pay();
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "has not been seen to settle, and Avalanche Fuji does not answer whether it has since.",
+      "has not been seen to settle, and Avalanche Fuji cannot say yet whether it has since.",
     );
-    expect(result.text).toContain("Try again once it answers. Nothing was signed or paid.");
+    expect(result.text).toContain("Try again in a moment. Nothing was signed or paid.");
     expect(result.text).not.toContain("can still use it until");
     expect(seller.payments).toHaveLength(1);
     expect((await audit()).at(-1)).toMatchObject({ event: "refused", rule: "open_payment" });
@@ -611,6 +675,28 @@ describe("how much x402_pay may pay", () => {
     expect(other.json()).toMatchObject({ settled: true });
     net.fuji.callFailure = undefined;
     expect((await pay()).json()).toMatchObject({ settled: true });
+  });
+
+  it("takes 'not used' as final only from a block that is not older than the authorization's expiry", async () => {
+    const time = await setClock();
+    seller.behaviour = "refuse";
+    await pay();
+    const { nonce } = authorizationOf(0);
+    seller.behaviour = "settle";
+    // Expired by this machine's clock, while the node's newest block is from before that.
+    time.now += 301_000;
+    net.fuji.blockAge = 10_000;
+    const early = await pay();
+    expect(early.isError).toBe(true);
+    expect(early.text).toContain("Avalanche Fuji cannot say yet whether it has since.");
+    // The payment settled in its last seconds, and the node catches up.
+    net.fuji.settlePayment({ payer, payTo: getAddress(SELLER), amount: 10_000n, nonce });
+    net.fuji.blockAge = 0;
+    expect((await pay()).text).toContain("an earlier payment for it has settled");
+    expect(seller.payments).toHaveLength(1);
+    // The state was read at the number of the block whose time was looked at.
+    const calls = net.fuji.callsTo("eth_call").map(([, block]) => block);
+    expect(calls.filter((block) => block !== "latest")).toEqual(["0x3e8", "0x3e9"]);
   });
 
   it("refuses while another process's log is there and cannot be read", async () => {
@@ -847,7 +933,7 @@ describe("whether a payment settled", () => {
     });
     expect(waits()).toBe(3 + 5);
     net.fuji.authorizationLag = 0;
-    expect((await pay()).text).toContain("had not been seen to settle, and it has since");
+    expect((await pay()).text).toContain("an earlier payment for it has settled");
     // A server that asks for payment again did not take this one.
     seller.behaviour = "refuse";
     expect((await pay()).json()).toMatchObject({ settled: false, response: { status: 402 } });
@@ -1404,6 +1490,168 @@ describe("a payment the client stopped waiting for, and two processes paying fro
     ]);
   });
 
+  /** A client that asks for the resource and stops waiting after `timeout` ms. */
+  const givesUp = async (timeout: number) => {
+    const before = (await events()).length;
+    await expect(
+      mcp.client.callTool({ name: "x402_pay", arguments: { url: URL_PAID } }, undefined, {
+        timeout,
+      }),
+    ).rejects.toThrow(/timed out/i);
+    return before;
+  };
+
+  it("has the next call say that a payment settled when nobody waited for its call any more", async () => {
+    const answer = seller.handle.bind(seller);
+    // The payment is settled at once, and the answer comes after the client has given up.
+    seller.handle = async (url, init) => {
+      const answered = await answer(url, init);
+      if (new Headers(init?.headers).has("PAYMENT-SIGNATURE")) await wait(200);
+      return answered;
+    };
+    await givesUp(60);
+    await until(async () => (await events()).length === 2);
+    seller.handle = answer;
+    expect((await audit()).at(-1)).toMatchObject({
+      event: "settled",
+      rule: "not_told",
+      reason: "nobody waited for the call any more, so nobody was told",
+      settlement: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+    });
+    const told = await pay();
+    expect(told.isError).toBe(true);
+    expect(told.text).toContain("an earlier payment for it has settled");
+    expect(seller.payments).toHaveLength(1);
+    expect(net.fuji.usdcOf(payer)).toBe(5n * USDC - 10_000n);
+    // Told once: the next call is a second payment, on purpose.
+    expect((await pay()).json()).toMatchObject({ settled: true });
+    expect(await events()).toEqual(["authorized", "settled", "refused", "authorized", "settled"]);
+    // The audit command agrees with such a log.
+    const { auditLog } = await import("../policy/audit.js");
+    const { replayAudit } = await import("../policy/replay.js");
+    const { report } = await replayAudit(readFileSync(auditLog().file, "utf8"));
+    expect(report.at(-1)).toBe("Everything matches.");
+  });
+
+  it("has the next call say it too when the client closed the connection while the payment settled", async () => {
+    // How a client over stdio leaves: it closes the server's standard input.
+    const gone = vi.spyOn(process.stdin, "readableEnded", "get").mockReturnValue(true);
+    expect((await pay()).json()).toMatchObject({ settled: true });
+    gone.mockRestore();
+    expect((await audit()).at(-1)).toMatchObject({ event: "settled", rule: "not_told" });
+    expect((await pay()).text).toContain("an earlier payment for it has settled");
+    expect(seller.payments).toHaveLength(1);
+  });
+
+  it("does not spend that notice on a call that nobody waits for any more", async () => {
+    seller.behaviour = "refuse";
+    expect((await pay()).json()).toMatchObject({ settled: false });
+    // The server settles it after all.
+    const { nonce } = authorizationOf(0);
+    net.fuji.settlePayment({ payer, payTo: getAddress(SELLER), amount: 10_000n, nonce });
+    seller.behaviour = "settle";
+    // The client gives up while the chain is asked about that payment.
+    const handle = net.fuji.handle.bind(net.fuji);
+    net.fuji.handle = async (init, url) => {
+      if (String(init?.body).includes("eth_call")) await wait(200);
+      return handle(init, url);
+    };
+    const before = await givesUp(60);
+    await until(async () => (await events()).length > before);
+    net.fuji.handle = handle;
+    expect((await audit()).at(-1)).toMatchObject({ event: "cancelled" });
+    expect((await pay()).text).toContain("an earlier payment for it has settled");
+    expect(seller.payments).toHaveLength(1);
+  });
+
+  it("asks about earlier payments again once a person has answered", async () => {
+    vi.stubEnv("AVAKIT_CONFIRM_USDC_ABOVE", "0");
+    const time = await setClock();
+    const nonce = `0x${"22".repeat(32)}` as const;
+    // While the person reads, another process pays for the same thing with a
+    // signature usable for ten seconds. It settles, and its caller never hears.
+    await withPerson(async () => {
+      const other = await otherLog();
+      other.record({ ...sameThing(), authNonce: nonce, validBefore: String(time.now / 1000 + 10) });
+      net.fuji.settlePayment({ payer, payTo: getAddress(SELLER), amount: 10_000n, nonce });
+      time.now += 60_000;
+      return { action: "accept", content: { approve: true } };
+    });
+    const result = await pay();
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("an earlier payment for it has settled");
+    expect(seller.payments).toEqual([]);
+    expect((await audit()).map((entry) => [entry.event, entry.rule])).toEqual([
+      ["confirmed", undefined],
+      ["refused", "settled_since"],
+    ]);
+  });
+
+  it("tells its own client about its own payment although another server has told another client", async () => {
+    seller.behaviour = "refuse";
+    expect((await pay()).json()).toMatchObject({ settled: false });
+    const { nonce } = authorizationOf(0);
+    net.fuji.settlePayment({ payer, payTo: getAddress(SELLER), amount: 10_000n, nonce });
+    seller.behaviour = "settle";
+    const other = await otherLog();
+    other.record({ ...sameThing(), event: "refused", rule: "settled_since", authNonce: nonce });
+    expect((await pay()).text).toContain("an earlier payment for it has settled");
+    expect(seller.payments).toHaveLength(1);
+    // A payment of the other server, which it has told about itself, holds nothing up here.
+    const theirs = `0x${"33".repeat(32)}` as const;
+    net.fuji.settlePayment({ payer, payTo: getAddress(SELLER), amount: 10_000n, nonce: theirs });
+    other.record({ ...sameThing(), authNonce: theirs, validBefore: "1700000300" });
+    other.record({ ...sameThing(), event: "refused", rule: "settled_since", authNonce: theirs });
+    expect((await pay()).json()).toMatchObject({ settled: true });
+  });
+
+  it("knows what settled from another server's log that no longer checks out", async () => {
+    const { appendFileSync } = await import("node:fs");
+    const other = await otherLog();
+    for (const [index, rule] of [undefined, "settled_since", "not_told"].entries()) {
+      const nonce = `0x${String(index + 1).repeat(64)}` as const;
+      net.fuji.settlePayment({ payer, payTo: getAddress(SELLER), amount: 10_000n, nonce });
+      other.record({ ...sameThing(), authNonce: nonce, validBefore: "1700000300" });
+      other.record({
+        ...sameThing(),
+        event: rule === "settled_since" ? "refused" : "settled",
+        authNonce: nonce,
+        ...(rule ? { rule } : {}),
+      });
+    }
+    appendFileSync(other.file, '{"seq":7,"time":"2023-11-14T2');
+    // Only the one nobody was told about is told, once.
+    expect((await pay()).text).toContain("an earlier payment for it has settled");
+    expect((await pay()).json()).toMatchObject({ settled: true });
+    expect(seller.payments).toHaveLength(1);
+  });
+
+  it("refuses, naming the file, when another server's log holds something this server never writes", async () => {
+    const other = await otherLog();
+    other.record({ ...sameThing(), signer: 5 as unknown as string });
+    const result = await pay();
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      `The audit log file ${other.file} has an entry (seq 1) whose signer cannot be read, so the ` +
+        "signing tools cannot tell what was spent today and sign nothing until the person running " +
+        "the server moves that file away. Nothing was signed or sent.",
+    );
+    expect(seller.payments).toEqual([]);
+  });
+
+  it("says that nothing was paid when the audit log cannot be written", async () => {
+    const { mkdirSync } = await import("node:fs");
+    const { auditLog } = await import("../policy/audit.js");
+    // A folder in the log's place: nothing can be appended to it, whoever tries.
+    mkdirSync(auditLog().file, { recursive: true });
+    const result = await pay();
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(
+      /^This payment was not made: every payment is written to the audit log before its signature leaves, and .+\.jsonl could not be written \(EISDIR: .+\)\. Check that AVAKIT_AUDIT_DIR, or ~\/\.avakit\/audit while it is not set, is a folder the server can write to\. Nothing was paid\.$/,
+    );
+    expect(seller.payments).toEqual([]);
+  });
+
   it("does not pay while another process holds the audit log's lock", async () => {
     const { writeFileSync } = await import("node:fs");
     const path = await import("node:path");
@@ -1790,6 +2038,9 @@ describe("the edges of what a server can send", () => {
     // Only the unpaid request reached the server.
     expect(seller.requests).toHaveLength(1);
     expect(seller.payments).toEqual([]);
+    // Nobody holds that signature, so it does not hold up the next call.
+    expect((await audit()).at(-1)?.rule).toBe("not_sent");
+    expect((await pay()).json()).toMatchObject({ settled: true });
   });
 });
 

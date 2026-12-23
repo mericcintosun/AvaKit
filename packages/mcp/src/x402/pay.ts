@@ -40,14 +40,16 @@ import { type Address, getAddress, type Hex, isAddress, isHash, parseAbi } from 
 import { z } from "zod";
 import { PolicyRefusal, reasonOf, ToolError } from "../errors.js";
 import { ALLOW_MAINNET_ENV, mainnetOpenedByOperator } from "../guards.js";
-import type { AuditEntry } from "../policy/audit.js";
-import { type Call, note, recordRefusal } from "../policy/authorize.js";
+import { AUDIT_DIR_ENV, type AuditEntry, auditLog } from "../policy/audit.js";
+import { type Call, note, recordRefusal, unheard } from "../policy/authorize.js";
 import {
   assertPayableUrl,
   assertPaymentNotCancelled,
   assertWithinLimits,
   confirmPayment,
   describedPayment,
+  NOT_SENT,
+  NOT_TOLD,
   type PaymentProposal,
   recordAuthorized,
   refuseOpenPayment,
@@ -718,23 +720,31 @@ export async function pay(
     ...(agentMax === undefined ? {} : { agentMax }),
   };
 
-  // An earlier payment for the same thing with no settlement in the log may
-  // have settled since, or may still: the chain is asked about each.
-  let earlier: AuditEntry[];
-  try {
-    earlier = unsettledPayments(proposal);
-  } catch (error) {
-    if (error instanceof PolicyRefusal) refuse(error);
-    throw error;
-  }
-  for (const payment of earlier) {
-    const nonce = payment.authNonce as Hex;
-    if (neverUsed.has(nonce)) continue;
-    const used = await authorizationUsed(chain, token, signer.address, nonce);
-    if (used === true) refuseSettledSince(proposal, payment);
-    if (used === undefined || stillUsable(payment)) refuseOpenPayment(proposal, payment);
-    neverUsed.add(nonce);
-  }
+  /**
+   * An earlier payment for the same thing whose end no call has told may have
+   * settled since, or may still: the chain is asked about each.
+   */
+  const askAboutEarlier = async (): Promise<void> => {
+    let earlier: AuditEntry[];
+    try {
+      earlier = unsettledPayments(proposal);
+    } catch (error) {
+      if (error instanceof PolicyRefusal) refuse(error);
+      throw error;
+    }
+    for (const payment of earlier) {
+      const nonce = payment.authNonce as Hex;
+      if (neverUsed.has(nonce)) continue;
+      const expiredAt = stillUsable(payment) ? undefined : BigInt(payment.validBefore as string);
+      const used = await authorizationUsed(chain, token, signer.address, nonce, expiredAt);
+      // It is told once, so not to a call that nobody waits for any more.
+      assertPaymentNotCancelled(proposal, call.signal);
+      if (used === true) refuseSettledSince(proposal, payment);
+      if (used === undefined || expiredAt === undefined) refuseOpenPayment(proposal, payment);
+      neverUsed.add(nonce);
+    }
+  };
+  await askAboutEarlier();
 
   // Before the balance: nobody should fund a wallet for a payment a limit refuses.
   const threshold = assertWithinLimits(proposal);
@@ -756,6 +766,8 @@ export async function pay(
   }
 
   await confirmPayment(proposal, threshold, call);
+  // Again: a person can take minutes, and another call may have paid for the same thing meanwhile.
+  await askAboutEarlier();
 
   const only = approvedOnly(signer, { chainId: chain.id, token, payTo, amount });
   const client = new x402Client()
@@ -787,10 +799,20 @@ export async function pay(
   assertPaymentNotCancelled(proposal, call.signal);
   // Where a search for the settlement starts, should the server not name it.
   const fromBlock = await latestBlock(chain);
-  await recordAuthorized(proposal, {
-    ...sent,
-    ...(fromBlock === undefined ? {} : { block: fromBlock }),
-  });
+  try {
+    await recordAuthorized(proposal, {
+      ...sent,
+      ...(fromBlock === undefined ? {} : { block: fromBlock }),
+    });
+  } catch (error) {
+    if (error instanceof ToolError) throw error;
+    throw new ToolError(
+      "This payment was not made: every payment is written to the audit log before its signature " +
+        `leaves, and ${auditLog().file} could not be written (${reasonOf(error)}). Check that ` +
+        `${AUDIT_DIR_ENV}, or ~/.avakit/audit while it is not set, is a folder the server can ` +
+        "write to. Nothing was paid.",
+    );
+  }
 
   const fields = describedPayment(proposal);
   const usableUntil = new Date(Number(sent.validBefore) * 1000).toISOString();
@@ -799,6 +821,7 @@ export async function pay(
       ...fields,
       event: "unsettled",
       authNonce: sent.nonce,
+      rule: NOT_SENT,
       reason: "the tool call was cancelled before the signature was sent; it was not sent",
     });
     throw new ToolError(
@@ -821,6 +844,10 @@ export async function pay(
       ...(outcome.transaction === undefined ? {} : { settlement: outcome.transaction }),
       ...(outcome.block === undefined ? {} : { block: outcome.block.toString() }),
       ...(outcome.settled ? {} : { reason: outcome.why }),
+      // Nobody hears of it from this call, so the next one for the same thing says it.
+      ...(outcome.settled && unheard(call)
+        ? { rule: NOT_TOLD, reason: "nobody waited for the call any more, so nobody was told" }
+        : {}),
     });
     return outcome;
   };

@@ -30,8 +30,9 @@
  * The day's limit is counted over every file in the folder (authorize.ts), so
  * it holds across restarts only while the agent cannot write the folder:
  * deleting a file gives its spending back. A file that no longer checks out
- * still counts every transaction it says was signed, at the most it could
- * cost, so editing one cannot lower the count.
+ * still counts every transaction and payment it says was signed, at the most it
+ * says it could cost, so breaking a file does not take it out of the count.
+ * Lowering an amount in it does lower the count, as deleting the file would.
  */
 
 import { createHash } from "node:crypto";
@@ -70,9 +71,11 @@ const MAX_REASON = 400;
  * transaction (the server that is paid sends the transaction):
  *
  *   • authorized: the authorization is signed and about to be sent to the server;
- *   • settled: the transaction that moved the money is on chain, and was checked;
+ *   • settled: the transaction that moved the money is on chain, and was checked
+ *     (`rule` is `not_told` when nobody waited for the call any more by then);
  *   • unsettled: no such transaction could be found or checked (`reason` says
- *     why). The authorization can still be used until `validBefore`.
+ *     why). The authorization can still be used until `validBefore`, unless
+ *     `rule` is `not_sent`: then its signature never left this process.
  */
 export type AuditEvent =
   | "refused"
@@ -112,7 +115,7 @@ export interface AuditFields {
   nonce?: number;
   status?: "success" | "reverted";
   block?: string;
-  /** The limit that refused it. */
+  /** The limit that refused it. On a payment's outcome: `not_told` or `not_sent`. */
   rule?: string;
   /** What the caller was told, in one line. */
   reason?: string;
@@ -293,10 +296,42 @@ export interface OtherFile {
   name: string;
   /**
    * The file's entries when it checks out. When it does not, only the lines
-   * that say a transaction or a payment was signed: an edited file is not
-   * trusted to say that one was rejected or cost less.
+   * that say a transaction or a payment was signed, since such a file is not
+   * trusted to say that one was rejected or cost less, and the ones that say
+   * what became of a payment, which lower no count.
    */
   entries: AuditEntry[];
+}
+
+/** The rule of the refusal that says an earlier payment for the same thing settled after all. */
+export const SETTLED_SINCE = "settled_since";
+
+/** What is read as text of the entries of another process: a file this server wrote has nothing else there. */
+const TEXT_FIELDS = [
+  "time",
+  "signer",
+  "txHash",
+  "url",
+  "payTo",
+  "asset",
+  "authNonce",
+  "validBefore",
+] as const;
+
+/** Refuse entries of `file` with a field that is not the text this server writes there. */
+function assertReadable(entries: readonly AuditEntry[], file: string): void {
+  for (const entry of entries) {
+    const odd = TEXT_FIELDS.find(
+      (field) => entry[field] !== undefined && typeof entry[field] !== "string",
+    );
+    if (odd === undefined) continue;
+    throw new PolicyRefusal(
+      `The audit log file ${file} has an entry (seq ${String(entry.seq)}) whose ${odd} cannot be ` +
+        "read, so the signing tools cannot tell what was spent today and sign nothing until the " +
+        "person running the server moves that file away. Nothing was signed or sent.",
+      "audit_unreadable",
+    );
+  }
 }
 
 /** What `read` reads of the audit log, or undefined when it is not there. */
@@ -329,25 +364,25 @@ export function otherFiles(dir: string, except: string): OtherFile[] {
     const text = readIfThere(`file ${file}`, () => readFileSync(file, "utf8"));
     if (text === undefined) continue; // Deleted since the folder was listed.
     const checked = verifyAudit(text);
-    if (checked.ok) {
-      files.push({ name, entries: checked.entries });
-      continue;
-    }
-    const signed: AuditEntry[] = [];
-    for (const line of text.split("\n")) {
+    const entries = checked.ok ? checked.entries : [];
+    for (const line of checked.ok ? [] : text.split("\n")) {
       try {
         const entry = JSON.parse(line) as AuditEntry;
         if (
-          (entry?.event === "signed" || entry?.event === "authorized") &&
+          (entry?.event === "signed" ||
+            entry?.event === "authorized" ||
+            entry?.event === "settled" ||
+            entry?.rule === SETTLED_SINCE) &&
           typeof entry.time === "string"
         ) {
-          signed.push(entry);
+          entries.push(entry);
         }
       } catch {
         // Not an entry.
       }
     }
-    files.push({ name, entries: signed });
+    assertReadable(entries, file);
+    files.push({ name, entries });
   }
   return files;
 }

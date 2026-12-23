@@ -80,27 +80,28 @@ wallet.
 
 ## Exception 2: the MCP session test wallet holds a key in memory
 
-When `AVAKIT_DEPLOYER_KEY` is not set, `@avakit/mcp`'s `deploy_contract` and
-`write_contract` sign Fuji transactions with a wallet the server creates for itself the
-first time one is needed, so that an agent on a clean machine can deploy and mint
-without a key being created, funded and configured first.
+When `AVAKIT_DEPLOYER_KEY` is not set, `@avakit/mcp`'s `deploy_contract`,
+`write_contract` and, from 0.5.0, `x402_pay` sign on Fuji with a wallet the server creates
+for itself the first time one is needed, so that an agent on a clean machine can deploy
+and mint without a key being created, funded and configured first.
 
 - **What it is.** A private key generated inside the server process with viem's
   `generatePrivateKey()`. It is never written to disk, never logged, never returned by
   a tool and never put in an error message; only its address is shown. It is gone when
-  the server stops, together with whatever test AVAX was left in it.
+  the server stops, together with whatever test AVAX or test USDC was left in it.
 - **What limits it.** It signs for Avalanche Fuji (chain id 43113) only, and the check
   is made at the moment of signing, so no other chain can get a signature from it. It
-  never sends AVAX with a transaction: it pays for gas and nothing else, so it cannot
-  forward what the faucet gave it. It is never used when `AVAKIT_DEPLOYER_KEY` is set,
-  and `AVAKIT_TEST_WALLET=0` (also `false`, `off` or `no`) in the server's environment
-  turns it off. Every result of a signing tool names the signer and its source
-  (`session` or `env`), and `wallet_status` shows it without sending anything. From
-  `@avakit/mcp` 0.3.0 (0.2.1 and earlier do not have them), like any signer of the
-  server, it is held to the [write limits](#the-mcp-servers-write-limits).
+  never sends AVAX with a transaction, so it cannot forward what the faucet gave it;
+  besides gas it pays only x402 payments, in test USDC that somebody sent to it. It is
+  never used when `AVAKIT_DEPLOYER_KEY` is set, and `AVAKIT_TEST_WALLET=0` (also `false`,
+  `off` or `no`) in the server's environment turns it off. Every result of a signing tool
+  names the signer and its source (`session` or `env`), and `wallet_status` shows it
+  without sending anything. From `@avakit/mcp` 0.3.0 (0.2.1 and earlier do not have them),
+  like any signer of the server, it is held to the
+  [write limits](#the-mcp-servers-write-limits).
 - **What it must never be used for.** Anything that has to outlive the server process,
   and anything of value. It cannot sign for a mainnet, and nothing should be sent to
-  its address except test AVAX.
+  its address except test AVAX and test USDC.
 
 ## Mainnet
 
@@ -168,9 +169,10 @@ the `x402-api` template serves, while it is not set), over https unless the host
 machine, with no redirects followed; only USDC on Fuji or the C-Chain with the `exact`
 scheme, never Permit2, usable for at most an hour; at most `AVAKIT_MAX_USDC_PAYMENT`,
 `AVAKIT_MAX_USDC_SESSION` and `AVAKIT_MAX_USDC_DAY`, counted from the moment a payment is
-signed, settled or not; no second payment for the same URL and payee while an earlier one
-can still be settled, calls that overlap included, nor while the chain does not say what
-became of it, nor before the agent has been told once that it settled after all; and a
+signed, settled or not; no second payment for the same URL and payee (the query, the
+method and the body are not compared) while an earlier one can still be settled, calls
+that overlap included, nor while the chain cannot say what became of it, nor, when it
+settled without its call saying so, before the agent has been told that once; and a
 person's confirmation above `AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment
 while it is not set. The signer checks the token, chain, amount and expiry again when it
 signs, and signs nothing else for the x402 client. A payment is reported as settled only

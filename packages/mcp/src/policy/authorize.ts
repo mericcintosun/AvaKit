@@ -104,6 +104,15 @@ export interface Call {
   requestId?: string | number;
 }
 
+/**
+ * Whether nobody will hear what `call` answers: its client stopped waiting for
+ * it, or closed this process's standard input, which is how an MCP client ends a
+ * session over stdio. The SDK's transport does not pass that second one on.
+ */
+export function unheard(call: Call): boolean {
+  return call.signal?.aborted === true || process.stdin.readableEnded;
+}
+
 /** The 4-byte selector at the start of a call's data, lowercase. */
 function selectorOf(data: Hex): Hex {
   return data.slice(0, 10).toLowerCase() as Hex;

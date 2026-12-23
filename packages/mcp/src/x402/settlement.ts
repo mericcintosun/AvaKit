@@ -154,22 +154,32 @@ export async function verifySettlement(
 
 /**
  * Whether USDC's contract says the authorization with `nonce` from `payer` was
- * used (settled, by whichever transaction), or undefined when the chain could
- * not be asked.
+ * used (settled, by whichever transaction), or undefined when the chain cannot
+ * say.
+ *
+ * `expiredAt` is for one that has expired, in Unix seconds. "Not used" is then
+ * final, so it is taken only from a block that is not older than that: the node
+ * that answers can be behind the chain, and this machine's clock ahead of it.
  */
 export async function authorizationUsed(
   chain: AvaChain,
   token: Usdc,
   payer: Address,
   nonce: Hex,
+  expiredAt?: bigint,
 ): Promise<boolean | undefined> {
+  const client = getPublicClient(chain);
   try {
-    return (await getPublicClient(chain).readContract({
+    const block = expiredAt === undefined ? undefined : await client.getBlock();
+    const used = (await client.readContract({
       address: token.address,
       abi: AUTHORIZATION_STATE_ABI,
       functionName: "authorizationState",
       args: [payer, nonce],
+      ...(block ? { blockNumber: block.number } : {}),
     })) as boolean;
+    if (!used && block && expiredAt !== undefined && block.timestamp < expiredAt) return undefined;
+    return used;
   } catch {
     return undefined;
   }

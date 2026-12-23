@@ -194,6 +194,8 @@ export class FakeNode {
   authorizationLag = 0;
   /** `eth_getLogs` finds nothing this many times: a node that is behind the one that wrote the logs. */
   logLag = 0;
+  /** How far the newest block's time is behind this machine's clock, in milliseconds. */
+  blockAge = 0;
   /** The whole node is unreachable: every request fails at the network. */
   down = false;
   /** The node is up but answers every request with this HTTP status. */
@@ -379,7 +381,7 @@ export class FakeNode {
       number: hex(this.block),
       hash: ZERO_HASH,
       parentHash: ZERO_HASH,
-      timestamp: hex(1_800_000_000),
+      timestamp: hex(Math.floor((clock.now() - this.blockAge) / 1000)),
       baseFeePerGas: hex(this.baseFee),
       gasLimit: hex(15_000_000),
       gasUsed: hex(0),
@@ -868,6 +870,25 @@ export interface FakeNetwork {
   strays: string[];
 }
 
+/**
+ * `answer`, or the reason `signal` aborts with as soon as it does: a real fetch
+ * rejects then, however long the server still takes.
+ */
+async function untilAborted(answer: Promise<Response>, signal: AbortSignal | null | undefined) {
+  if (!signal) return answer;
+  let stop = () => {};
+  const aborted = new Promise<never>((_resolve, reject) => {
+    stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([answer, aborted]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 /** Replace `fetch` with a network of two fake chains and a fake faucet. */
 export function fakeNetwork(): FakeNetwork {
   const fujiNode = new FakeNode(fuji);
@@ -894,7 +915,7 @@ export function fakeNetwork(): FakeNetwork {
       if (network.cChain.urls.includes(url)) return network.cChain.handle(init, url);
       if (url === network.faucet.url) return network.faucet.handle(init);
       const seller = network.sellers.get(new URL(url).origin);
-      if (seller) return seller.handle(url, init);
+      if (seller) return untilAborted(seller.handle(url, init), init?.signal);
       network.strays.push(url);
       throw new TypeError("fetch failed");
     }),

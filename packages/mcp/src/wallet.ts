@@ -28,7 +28,7 @@
 import { type AvaChain, isMainnet } from "@avakit/core";
 import { type Address, getAddress, type Hex, isHex } from "viem";
 import { generatePrivateKey, type PrivateKeyAccount, privateKeyToAccount } from "viem/accounts";
-import { ToolError } from "./errors.js";
+import { reasonOf, ToolError } from "./errors.js";
 import { mainnetOpenedByOperator } from "./guards.js";
 import { assertCallAllowed, assertValueAllowed } from "./limits.js";
 import { log } from "./log.js";
@@ -362,6 +362,13 @@ export function whyNoWallet(
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
   const decision = decide(chain, env);
+  if (decision.source === "env") {
+    try {
+      accountFromEnv(decision.configured);
+    } catch (error) {
+      return reasonOf(error); // It does not repeat the value.
+    }
+  }
   return decision.source === "none" ? decision.why : undefined;
 }
 

@@ -39,6 +39,7 @@ import {
   auditLog,
   otherFiles,
   paid,
+  SETTLED_SINCE,
   startOfDay,
 } from "./audit.js";
 import { type Call, note, plain, recordRefusal, underLock } from "./authorize.js";
@@ -61,8 +62,10 @@ import {
 
 const NOTHING_PAID = "Nothing was signed or paid.";
 const ONLY_THE_OPERATOR = "Only the person running the server can change it.";
-/** The rule of the refusal that says an earlier payment for the same thing settled after all. */
-const SETTLED_SINCE = "settled_since";
+/** The rule of the `settled` entry of a payment whose call nobody waited for any more. */
+export const NOT_TOLD = "not_told";
+/** The rule of the `unsettled` entry of a payment that was signed and never sent: nobody can settle it. */
+export const NOT_SENT = "not_sent";
 /** The longest description of a resource shown in a person's question. */
 const MAX_DESCRIPTION = 300;
 
@@ -384,23 +387,35 @@ export async function recordAuthorized(
 
 /**
  * The payments of this wallet for the same resource and payee, signed on this
- * machine (by this process or another), that have no settlement in the log: the
- * ones a server may still settle, and the ones signed in the last day, which it
- * may have settled since. Paying again could pay twice for one thing, so pay.ts
- * asks the chain about each first, and recordAuthorized looks for new ones. One
- * that refuseSettledSince has told about is not listed again.
+ * machine (by this process or another), whose end no call has told: the ones a
+ * server may still settle, and the ones signed in the last day, which it may
+ * have settled since, or settled when nobody waited for their call any more.
+ * Paying again could pay twice for one thing, so pay.ts asks the chain about
+ * each first, and recordAuthorized looks for new ones. One that
+ * refuseSettledSince has told about is not listed again.
  */
 export function unsettledPayments(proposal: PaymentProposal): AuditEntry[] {
   const log = auditLog();
-  const entries = [
-    ...log.entries(),
-    ...otherFiles(log.dir, log.file).flatMap((file) => file.entries),
-  ];
-  const known = new Set(
-    entries
-      .filter((entry) => entry.event === "settled" || entry.rule === SETTLED_SINCE)
-      .flatMap((entry) => (entry.authNonce ? [entry.authNonce.toLowerCase()] : [])),
-  );
+  const own = log.entries();
+  const others = otherFiles(log.dir, log.file).flatMap((file) => file.entries);
+  const entries = [...own, ...others];
+  const nonces = (of: readonly AuditEntry[]) =>
+    of.flatMap((entry) => (entry.authNonce ? [entry.authNonce.toLowerCase()] : []));
+  // What another server told its own client, the client of this one has not
+  // heard: that counts only for a payment this process did not make itself.
+  const mine = new Set(nonces(own.filter((entry) => entry.event === "authorized")));
+  const known = new Set([
+    ...nonces(
+      entries.filter(
+        (entry) =>
+          (entry.event === "settled" && entry.rule !== NOT_TOLD) || entry.rule === NOT_SENT,
+      ),
+    ),
+    ...nonces(own.filter((entry) => entry.rule === SETTLED_SINCE)),
+    ...nonces(others.filter((entry) => entry.rule === SETTLED_SINCE)).filter(
+      (nonce) => !mine.has(nonce),
+    ),
+  ]);
   const yesterday = clock.now() - 24 * 60 * 60 * 1000;
   const who = proposal.signer.address.toLowerCase();
   const payTo = proposal.payTo.toLowerCase();
@@ -415,7 +430,7 @@ export function unsettledPayments(proposal: PaymentProposal): AuditEntry[] {
       typeof entry.authNonce === "string" &&
       !known.has(entry.authNonce.toLowerCase()) &&
       typeof entry.validBefore === "string" &&
-      /^\d{1,20}$/.test(entry.validBefore) &&
+      /^\d{1,10}$/.test(entry.validBefore) &&
       (stillUsable(entry) || Date.parse(entry.time) > yesterday),
   );
 }
@@ -427,15 +442,15 @@ export function stillUsable(payment: AuditEntry): boolean {
 
 /**
  * Refuse, once, to pay for something whose earlier payment turns out to have
- * settled after its caller heard that it had not been seen to. The entry names
+ * settled when the log does not show that its caller heard so. The entry names
  * that payment's nonce, so the next call for the same thing is not held up.
  */
 export function refuseSettledSince(proposal: PaymentProposal, earlier: AuditEntry): never {
   const refusal = new PolicyRefusal(
-    `Not paying ${shownUrl(proposal.url)} again yet: the payment of ${usdc(BigInt(earlier.amount ?? "0"))} ` +
-      `to ${proposal.payTo} signed at ${earlier.time} had not been seen to settle, and it has since: ` +
-      "USDC's contract says its authorization was used, so that money has left the wallet. If what " +
-      `it paid for never came, calling x402_pay again pays a second time. ${NOTHING_PAID}`,
+    `Not paying ${shownUrl(proposal.url)} again yet: an earlier payment for it has settled. USDC's ` +
+      `contract says that the authorization of ${usdc(BigInt(earlier.amount ?? "0"))} to ` +
+      `${proposal.payTo}, signed at ${earlier.time}, was used, so that money has left the wallet. If ` +
+      `what it paid for never came, calling x402_pay again pays a second time. ${NOTHING_PAID}`,
     SETTLED_SINCE,
   );
   note({
@@ -460,9 +475,11 @@ export function refuseOpenPayment(proposal: PaymentProposal, open: AuditEntry): 
       `to ${proposal.payTo} signed at ${open.time} has not been seen to settle, and ` +
       (stillUsable(open)
         ? `the server can still use it until ${until}. Paying again now could pay twice for one ` +
-          `thing. Check agent_activity, and pay again after ${until} if the resource was not served.`
-        : `${proposal.chain.name} does not answer whether it has since. Paying again now could pay ` +
-          "twice for one thing. Try again once it answers.") +
+          `thing. Check agent_activity, and pay again after ${until} if the resource was not served. ` +
+          "Only the address is compared, not the method, the query or the body: if that payment was " +
+          "for something else there and its call is still running, call again once it has answered."
+        : `${proposal.chain.name} cannot say yet whether it has since. Paying again now could pay ` +
+          "twice for one thing. Try again in a moment.") +
       ` ${NOTHING_PAID}`,
     "open_payment",
   );
