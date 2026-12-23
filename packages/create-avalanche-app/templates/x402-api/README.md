@@ -33,9 +33,9 @@ Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By
 - **On Fuji** it is free.
 - **On the C-Chain** it is free until the address in `X402_PAY_TO` has used up the free credits PayAI gives it. Then PayAI stops settling for that address: payments fail, and nobody is charged, until you buy credits and send an API key, which this app does not do ([PayAI's pricing](https://docs.payai.network/x402/facilitators/pricing)). Before that happens, pick one of the two below.
 
-`X402_FACILITATOR_URL` names another facilitator; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator. It settles them one at a time, and one running copy of the app needs a key of its own: on a host that runs several copies at once (serverless functions, for example), use a facilitator.
+`X402_FACILITATOR_URL` names another facilitator; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account, but x402.org's does not settle on Avalanche. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator. It settles them one at a time, and one running copy of the app needs a key of its own: on a host that runs several copies at once (serverless functions, for example), use a facilitator.
 
-When a payment is refused or does not settle, the client is told x402's error code, and the reason is in the server's log. When the facilitator gives no answer, the client gets a 502 that says so, and, once settling has begun, that the payment may have gone through all the same.
+When a payment is refused or does not settle, the client is told x402's error code, and the reason is in the server's log. When the facilitator gives no answer, or does not settle on this app's chain, the client gets a 502 that says so. Once settling has begun, it also says that the payment may have gone through all the same.
 
 On the C-Chain a settlement can cost more than this app's default price of $0.001: set `X402_PRICE` to cover what it costs you.
 

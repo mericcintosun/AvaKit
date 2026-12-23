@@ -14,7 +14,12 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FacilitatorResponseError, getFacilitatorResponseError } from "@x402/core/server";
+import {
+  FacilitatorResponseError,
+  getFacilitatorResponseError,
+  RouteConfigurationError,
+  x402HTTPResourceServer,
+} from "@x402/core/server";
 import {
   type Address,
   decodeFunctionData,
@@ -521,7 +526,7 @@ describe("the x402-api template, with a facilitator over HTTP", () => {
   beforeEach(async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(() => answer());
     const { httpFacilitator } = await lib("facilitator.ts");
-    facilitator = httpFacilitator(`https://f.example/${SECRET}`);
+    facilitator = httpFacilitator(`https://f.example/${SECRET}`, NETWORK);
   });
   const json = (status: number, body: object) => async () => Response.json(body, { status });
   const refusal = { success: false, transaction: "", network: NETWORK };
@@ -561,6 +566,29 @@ describe("the x402-api template, with a facilitator over HTTP", () => {
         expect(log[0]).not.toContain(SECRET);
       }
     }
+  });
+
+  it("takes only a facilitator that settles exact payments of x402 v2 on this chain", async () => {
+    const kind = { x402Version: 2, scheme: "exact", network: NETWORK };
+    const others = [
+      { ...kind, network: "eip155:84532" },
+      { ...kind, scheme: "upto" },
+      { ...kind, x402Version: 1 },
+    ];
+    const problem =
+      "The facilitator (f.example) does not settle payments on this app's chain (eip155:43113).";
+    for (const kinds of [[], others]) {
+      log.length = 0;
+      answer = json(200, { kinds, extensions: [], signers: {} });
+      const error = await facilitator.getSupported().catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(FacilitatorResponseError);
+      expect((error as Error).message).toBe(`${problem} Nobody was charged.`);
+      expect(log).toEqual([`[x402] ${problem} Name another one in X402_FACILITATOR_URL.`]);
+    }
+    log.length = 0;
+    answer = json(200, { kinds: [...others, kind], extensions: [], signers: {} });
+    expect(await facilitator.getSupported()).toMatchObject({ kinds: [...others, kind] });
+    expect(log).toEqual([]);
   });
 
   it("keeps what a facilitator quotes from passing for a line of the server's own log", async () => {
@@ -735,5 +763,20 @@ describe("the x402-api template's settings", () => {
     expect(getFacilitatorResponseError(failed)?.message).toBe(
       "The facilitator (facilitator.payai.network) cannot be used right now. Nobody was charged.",
     );
+  });
+
+  it("do not let one that settles on another chain only end the server", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const kinds = [{ x402Version: 2, scheme: "exact", network: "eip155:84532" }];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ kinds, extensions: [], signers: {} }),
+    );
+    const accepts = { scheme: "exact", price: "$0.001", network: NETWORK, payTo: PAY_TO } as const;
+    const failed = await new x402HTTPResourceServer(x402.resourceServer() as never, { accepts })
+      .initialize()
+      .catch((error: unknown) => error);
+    // @x402/next calls process.exit(1) when starting up ends in an error of this kind.
+    expect(failed).not.toBeInstanceOf(RouteConfigurationError);
+    expect(getFacilitatorResponseError(failed)?.message).toContain("does not settle payments on");
   });
 });

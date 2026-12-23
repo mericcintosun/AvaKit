@@ -87,7 +87,7 @@ function reportUnsettled({ errorReason, errorMessage, transaction }: SettleRespo
  * and not a bare 500, or a 402 that reads as a refusal: a payment whose
  * settlement got no answer may have settled all the same.
  */
-export function httpFacilitator(url: string): FacilitatorClient {
+export function httpFacilitator(url: string, network: Network): FacilitatorClient {
   const client = new HTTPFacilitatorClient({ url });
   const name = `The facilitator (${new URL(url).host})`;
 
@@ -119,8 +119,22 @@ export function httpFacilitator(url: string): FacilitatorClient {
       if (!result.success) reportUnsettled(result);
       return result;
     },
-    getSupported: () =>
-      answerTo(client.getSupported(), "cannot be used right now. Nobody was charged."),
+    async getSupported() {
+      const supported = await answerTo(
+        client.getSupported(),
+        "cannot be used right now. Nobody was charged.",
+      );
+      const settlesHere = supported.kinds.some(
+        (kind) => kind.x402Version === 2 && kind.scheme === "exact" && kind.network === network,
+      );
+      // Said here, because x402 itself ends the whole server over it, free pages included.
+      if (!settlesHere) {
+        const problem = `${name} does not settle payments on this app's chain (${network}).`;
+        report(`${problem} Name another one in X402_FACILITATOR_URL.`);
+        throw new FacilitatorResponseError(`${problem} Nobody was charged.`);
+      }
+      return supported;
+    },
   };
 }
 

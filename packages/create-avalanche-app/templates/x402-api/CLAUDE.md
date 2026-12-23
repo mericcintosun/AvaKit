@@ -21,7 +21,8 @@ version 2) · `@avakit/core` · viem · shadcn/ui · next-themes
   settles) and lists what is missing. `resourceServer()` makes the one x402 resource server, with
   `httpFacilitator` or `ownFacilitator`. Its `onAfterSettle` hook records each payment in memory.
 - `lib/facilitator.ts` — server only. `httpFacilitator()`: a facilitator over HTTP; when it gives
-  no answer, the client gets a 502 that says so. `ownFacilitator()`: an in-process
+  no answer, or does not settle on this chain, the client gets a 502 that says so (x402 itself
+  ends the whole server over the second). `ownFacilitator()`: an in-process
   `x402Facilitator` that settles with `X402_SETTLER_KEY`. It settles one payment at a time, tries
   each against the chain before it sends it, and looks a transaction up by its hash before it says
   that sending failed. With both, why a payment failed goes to the log (`report()`), without the
@@ -48,7 +49,8 @@ C-Chain `0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E`). On the C-Chain the paymen
   facilitator (`https://facilitator.payai.network`, no account). It is free on Fuji. On the C-Chain
   it stops settling for `X402_PAY_TO` once that address has used up its free credits, until credits
   are bought and an API key is sent, which this app does not do. Others with no account:
-  `https://facilitator.ultravioletadao.xyz`, `https://x402.0xgasless.com`.
+  `https://facilitator.ultravioletadao.xyz`, `https://x402.0xgasless.com`. Not x402.org's: it
+  does not settle on Avalanche.
 - `X402_SETTLER_KEY` — settle on this server instead, with this key's wallet paying the fees in
   AVAX. Run one instance of the app per key: each instance numbers the wallet's transactions by
   itself. A secret: `.env.local` only, never in code, logs, the page or a commit.

@@ -173,7 +173,7 @@ export function publicClient() {
 /** Who verifies and settles payments: PayAI's facilitator, another one, or this server. */
 function facilitator(): FacilitatorClient {
   const account = settlerAccount();
-  if (!account) return httpFacilitator(facilitatorUrl());
+  if (!account) return httpFacilitator(facilitatorUrl(), NETWORK);
   return ownFacilitator({
     account,
     chain: toViemChain(CHAIN),
