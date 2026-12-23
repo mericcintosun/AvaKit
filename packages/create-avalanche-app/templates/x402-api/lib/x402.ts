@@ -19,7 +19,7 @@
 
 import { type AvaChain, getRpcTransport, toViemChain } from "@avakit/core";
 import { __CHAIN_CONST__ } from "@avakit/core/chains";
-import { type FacilitatorClient, HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server";
+import { type FacilitatorClient, x402ResourceServer } from "@x402/core/server";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import {
   type Address,
@@ -32,7 +32,7 @@ import {
   type Transport,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { ownFacilitator } from "./facilitator";
+import { httpFacilitator, ownFacilitator } from "./facilitator";
 
 /** The chain this app was scaffolded for: Fuji, or the C-Chain (real money). */
 export const CHAIN: AvaChain = __CHAIN_CONST__;
@@ -173,7 +173,7 @@ export function publicClient() {
 /** Who verifies and settles payments: PayAI's facilitator, another one, or this server. */
 function facilitator(): FacilitatorClient {
   const account = settlerAccount();
-  if (!account) return new HTTPFacilitatorClient({ url: facilitatorUrl() });
+  if (!account) return httpFacilitator(facilitatorUrl());
   return ownFacilitator({
     account,
     chain: toViemChain(CHAIN),

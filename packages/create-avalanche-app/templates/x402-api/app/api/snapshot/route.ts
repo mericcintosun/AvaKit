@@ -11,7 +11,7 @@
 import { withX402 } from "@x402/next";
 import { type NextRequest, NextResponse } from "next/server";
 import { formatGwei } from "viem";
-import { withoutUrls } from "@/lib/facilitator";
+import { report } from "@/lib/facilitator";
 import {
   CHAIN,
   MAX_TIMEOUT_SECONDS,
@@ -40,7 +40,7 @@ async function snapshot(_request: NextRequest): Promise<NextResponse> {
       transactions: block.transactions.length,
     });
   } catch (error) {
-    console.error(`[x402] The chain could not be read, and nobody was charged.\n${withoutUrls(error)}`);
+    report("The chain could not be read, and nobody was charged.", error);
     return NextResponse.json(
       { error: "The chain could not be read. This request was not charged." },
       { status: 502 },

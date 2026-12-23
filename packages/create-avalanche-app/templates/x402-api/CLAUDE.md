@@ -18,12 +18,14 @@ version 2) · `@avakit/core` · viem · shadcn/ui · next-themes
 ## Architecture
 
 - `lib/x402.ts` — server only. `settings()` reads the environment (price, who is paid, who
-  settles) and lists what is missing. `resourceServer()` makes the one x402 resource server: with
-  an `HTTPFacilitatorClient` for a facilitator, or with `ownFacilitator`. Its `onAfterSettle` hook
-  records each payment in memory.
-- `lib/facilitator.ts` — server only. `ownFacilitator()`: an in-process `x402Facilitator` that
-  settles with `X402_SETTLER_KEY`. It settles one payment at a time, tries each against the chain
-  before it sends it, and gives the client x402's error code while the reason goes to the log.
+  settles) and lists what is missing. `resourceServer()` makes the one x402 resource server, with
+  `httpFacilitator` or `ownFacilitator`. Its `onAfterSettle` hook records each payment in memory.
+- `lib/facilitator.ts` — server only. `httpFacilitator()`: a facilitator over HTTP; when it gives
+  no answer, the client gets a 502 that says so. `ownFacilitator()`: an in-process
+  `x402Facilitator` that settles with `X402_SETTLER_KEY`. It settles one payment at a time, tries
+  each against the chain before it sends it, and looks a transaction up by its hash before it says
+  that sending failed. With both, why a payment failed goes to the log (`report()`), without the
+  URLs, which may hold a key; the client gets x402's error code.
 - `app/api/snapshot/route.ts` — the paid route: `withX402(handler, routeConfig, resourceServer())`.
   It answers 503 with the problems while the settings are incomplete.
 - `app/api/payments/route.ts` — the payments settled since the server started. Free.
