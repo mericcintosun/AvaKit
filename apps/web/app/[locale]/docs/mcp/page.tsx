@@ -549,10 +549,11 @@ export default function McpDocs() {
       </P>
       <P>
         Some clients give up on a slow call without telling the server. The server cannot see that,
-        so the same call made again pays again, within your limits, and its answer names the earlier
-        payment (<C>otherPayments</C>). Let your client wait at least two minutes for{" "}
-        <C>x402_pay</C>, and five more if you approve payments yourself. After a timeout, have the
-        agent look at <C>agent_activity</C> before it calls again.
+        so the same call made again pays again, within your limits. Its answer names the earlier
+        payment (<C>otherPayments</C>); an error does not. Let your client wait at least two minutes
+        for <C>x402_pay</C>, and five more if you approve payments yourself. After a timeout, have
+        the agent look at <C>agent_activity</C> before it calls again. It lists this session's
+        payments only, each once it is signed.
       </P>
       <P>
         To try it for free on Fuji, make an API of your own from the <C>x402-api</C> template:
