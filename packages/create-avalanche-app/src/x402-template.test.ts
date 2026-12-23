@@ -27,11 +27,13 @@ import {
   encodeErrorResult,
   encodeEventTopics,
   encodeFunctionResult,
+  fallback,
   type Hex,
   http,
   keccak256,
   parseAbi,
   parseTransaction,
+  type Transport,
   toHex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -45,8 +47,11 @@ const NETWORK = "eip155:43113";
 /** Part of the endpoint's URL, as an RPC provider's API key is. */
 const SECRET = "RPC-API-KEY-789";
 
-/** What a request gets instead of an answer: a node's error, or an HTTP status. */
-type Failure = { message: string } | { status: number };
+/**
+ * What a request gets instead of an answer: a node's error, or an HTTP status,
+ * with the number of seconds after which the node wants to be asked again.
+ */
+type Failure = { message: string } | { status: number; retryAfter?: number };
 
 const ABI = parseAbi([
   "function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)",
@@ -207,8 +212,11 @@ class Chain {
         method: string;
         params?: unknown[];
       };
-      const reply = (status: number, content: object) => {
-        response.writeHead(status, { "content-type": "application/json" });
+      const reply = (status: number, content: object, retryAfter?: number) => {
+        response.writeHead(status, {
+          "content-type": "application/json",
+          ...(retryAfter === undefined ? {} : { "retry-after": String(retryAfter) }),
+        });
         response.end(JSON.stringify({ jsonrpc: "2.0", id, ...content }));
       };
       try {
@@ -217,8 +225,9 @@ class Chain {
         if (failure) throw { code: -32000, ...failure };
         reply(200, { result: this.answer(method, params) });
       } catch (error) {
-        const { status } = error as { status?: number };
-        if (status) reply(status, { error: { code: -1, message: "Over the limit." } });
+        const { status, retryAfter } = error as { status?: number; retryAfter?: number };
+        const overTheLimit = { error: { code: -1, message: "Over the limit." } };
+        if (status) reply(status, overTheLimit, retryAfter);
         else reply(200, { error });
       }
     });
@@ -337,14 +346,17 @@ async function payment(holds = 1000n, by = privateKeyToAccount(generatePrivateKe
 
 describe("the x402-api template, settling payments itself", () => {
   let facilitator: Facilitator;
-  beforeEach(async () => {
+  const settlingThrough = async (transport: Transport): Promise<Facilitator> => {
     const { ownFacilitator } = await lib("facilitator.ts");
-    facilitator = ownFacilitator({
+    return ownFacilitator({
       account: privateKeyToAccount(generatePrivateKey()),
       chain: avalancheFuji,
       network: NETWORK,
-      transport: http(chain.url, { retryCount: 0 }),
+      transport,
     });
+  };
+  beforeEach(async () => {
+    facilitator = await settlingThrough(http(chain.url, { retryCount: 0 }));
   });
   const settle = (payload: object) => facilitator.settle(payload, requirements);
 
@@ -446,6 +458,42 @@ describe("the x402-api template, settling payments itself", () => {
     expect(log).toEqual([]);
   });
 
+  it("does not hold up the line for as long as a busy node asks to be left alone", async () => {
+    // With viem's own retries, as X402_RPC_URL has them: they wait for what Retry-After says.
+    facilitator = await settlingThrough(http(chain.url));
+    for (const [method, first] of [
+      ["eth_getTransactionReceipt", { success: true }],
+      ["eth_getTransactionCount", { success: false }],
+      ["eth_call", { success: false }],
+    ] as const) {
+      log.length = 0;
+      chain.failing.set(method, { status: 429, retryAfter: 320, times: 1 });
+      const { settled, took } = await hurried(async () => {
+        const payments = [await payment(), await payment()];
+        const began = Date.now();
+        return { settled: await Promise.all(payments.map(settle)), took: Date.now() - began };
+      });
+      expect(settled, method).toMatchObject([first, { success: true }]);
+      expect(took, method).toBeLessThan(40_000);
+      if (!first.success) expect(log.join("\n"), method).toContain("no answer in 25 seconds");
+    }
+  });
+
+  it("leaves the second endpoint enough time when the first one hangs", async () => {
+    const silent = createServer(() => {});
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const { port } = silent.address() as AddressInfo;
+    // As AvaKit's transport does it: each endpoint has ten seconds.
+    const endpoints = [http(`http://127.0.0.1:${port}`), http(chain.url)];
+    facilitator = await settlingThrough(fallback(endpoints, { retryCount: 0 }));
+    try {
+      expect(await hurried(async () => settle(await payment()))).toMatchObject({ success: true });
+    } finally {
+      silent.closeAllConnections();
+      silent.close();
+    }
+  });
+
   it("gives a client x402's error code and its log the reason, neither with the endpoint's URL", async () => {
     for (const [method, failure, said] of [
       ["eth_sendRawTransaction", { message: "transaction underpriced" }, "transaction underpriced"],
@@ -515,6 +563,14 @@ describe("the x402-api template, settling payments itself", () => {
         ),
       ),
     ).toBe('URL: https://rpc.example:8443\n  to "http://127.0.0.1:9650"');
+    for (const [url, cut] of [
+      ["HTTPS://me:pw@rpc.example/v2/KEY", "HTTPS://rpc.example"],
+      ["http://me:p@w@rpc.example/v2/KEY", "http://rpc.example"],
+      ["https://rpc.example?key=a@b", "https://rpc.example"],
+      ["https://rpc.example#a@b", "https://rpc.example"],
+    ] as const) {
+      expect(forLog(`HTTP request failed. URL: ${url}`)).toBe(`HTTP request failed. URL: ${cut}`);
+    }
     expect(forLog("nonce too low")).toBe("nonce too low");
   });
 });

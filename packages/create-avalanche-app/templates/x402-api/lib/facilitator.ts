@@ -1,7 +1,9 @@
 /**
  * Who checks payments and settles them: a facilitator over HTTP, or, with
- * X402_SETTLER_KEY, this server. Either way, why a payment failed is written to
- * this server's log.
+ * X402_SETTLER_KEY, this server. Either way, what the facilitator or the chain
+ * says about a payment that fails is written to this server's log. A payment for
+ * another price or payee than the current one never gets here: x402 refuses it
+ * by itself, and only the client is told.
  *
  * Settling here is x402's own facilitator, run in this process with that key's
  * wallet. The wallet sends the transaction that moves the USDC and pays its fee
@@ -16,6 +18,9 @@
  * - No "it failed" about a payment that went through. A node can take the
  *   transaction and its answer be lost on the way, so the chain is asked before
  *   the client is told anything.
+ * - No request without an end. A node that is asked too often can say "again in
+ *   five minutes", and viem waits for as long as it says: one such answer would
+ *   hold up every payment in the line.
  * - Nothing private in an answer. A failed request to the chain says which URL
  *   it went to, and that URL may hold an API key; x402 passes the text on in
  *   the PAYMENT-RESPONSE header. Here the client gets x402's error code, and
@@ -64,7 +69,7 @@ export function forLog(error: unknown): string {
   if (typeof cause?.code === "string") text += ` (${cause.code})`;
   return text
     .replace(/[^\P{Cc}\n]/gu, "")
-    .replace(/(https?:\/\/)(?:[^\s/@]*@)?([^\s/?#"']+)[^\s"']*/g, "$1$2")
+    .replace(/(https?:\/\/)(?:[^\s/?#]*@)?([^\s/?#"']+)[^\s"']*/gi, "$1$2")
     .replace(/\n/g, "\n  ");
 }
 
@@ -153,13 +158,35 @@ async function keepAsking<T>(ask: () => Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/** The most one request to the chain may take: enough to try both of AvaKit's endpoints. */
+const REQUEST_MS = 25_000;
+
+/** The transport, with an end to each of its requests, viem's waiting and retrying included. */
+function withAnEnd(transport: Transport): Transport {
+  return (parameters) => {
+    const made = transport(parameters);
+    const request = async (...[args, options]: Parameters<typeof made.request>) => {
+      const end = new AbortController();
+      const late = new Error(`The chain gave no answer in ${REQUEST_MS / 1_000} seconds.`);
+      const timer = setTimeout(() => end.abort(late), REQUEST_MS);
+      try {
+        return await made.request(args, { ...options, signal: end.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    return { ...made, request: request as typeof made.request };
+  };
+}
+
 export function ownFacilitator(options: {
   account: LocalAccount;
   chain: Chain;
   network: Network;
   transport: Transport;
 }): FacilitatorClient {
-  const { account, chain, network, transport } = options;
+  const { account, chain, network } = options;
+  const transport = withAnEnd(options.transport);
   const client = createWalletClient({ account, chain, transport }).extend(publicActions);
 
   /** The number after that of the last transaction a node took. */

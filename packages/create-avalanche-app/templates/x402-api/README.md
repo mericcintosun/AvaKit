@@ -35,7 +35,12 @@ Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By
 
 `X402_FACILITATOR_URL` names another facilitator; Ultravioleta DAO's and 0xGasless's also settle on Avalanche with no account, but x402.org's does not settle on Avalanche. Or set `X402_SETTLER_KEY` to a private key whose wallet holds AVAX, and this server settles payments itself, with no facilitator. It settles them one at a time, and one running copy of the app needs a key of its own: on a host that runs several copies at once (serverless functions, for example), use a facilitator.
 
-When a payment is refused or does not settle, the client is told x402's error code, and the reason is in the server's log. When the facilitator gives no answer, or does not settle on this app's chain, the client gets a 502 that says so. Once settling has begun, it also says that the payment may have gone through all the same.
+When a payment does not go through:
+
+- **Refused, or not settled:** the client gets a 402 with x402's error code, and what the facilitator or the chain said is in the server's log. A payment for another price or payee than the current one is refused without a line in the log.
+- **`settlement_pending`** is not a refusal: the payment may still go through. The answer's `PAYMENT-RESPONSE` header names the transaction, so the client can look it up before it pays again.
+- **A 502:** the facilitator gave no answer, or does not settle on this app's chain. Once settling has begun, the answer says that the payment may have gone through all the same.
+- **A client that stops waiting** while its payment is being settled is charged all the same, and with `X402_SETTLER_KEY` also while its payment waits in line.
 
 On the C-Chain a settlement can cost more than this app's default price of $0.001: set `X402_PRICE` to cover what it costs you.
 

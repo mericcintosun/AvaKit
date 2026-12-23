@@ -24,9 +24,11 @@ version 2) · `@avakit/core` · viem · shadcn/ui · next-themes
   no answer, or does not settle on this chain, the client gets a 502 that says so (x402 itself
   ends the whole server over the second). `ownFacilitator()`: an in-process
   `x402Facilitator` that settles with `X402_SETTLER_KEY`. It settles one payment at a time, tries
-  each against the chain before it sends it, and looks a transaction up by its hash before it says
-  that sending failed. With both, why a payment failed goes to the log (`report()`), without the
-  URLs, which may hold a key; the client gets x402's error code.
+  each against the chain before it sends it, ends every request to the chain after 25 seconds, and
+  looks a transaction up by its hash before it says that sending failed. With both, what the
+  facilitator or the chain says about a payment that fails goes to the log (`report()`), with each
+  URL cut down to its host, because it may hold a key; the client gets x402's error code. A payment
+  for another price or payee than the current one is refused by x402 itself, with nothing in the log.
 - `app/api/snapshot/route.ts` — the paid route: `withX402(handler, routeConfig, resourceServer())`.
   It answers 503 with the problems while the settings are incomplete.
 - `app/api/payments/route.ts` — the payments settled since the server started. Free.
