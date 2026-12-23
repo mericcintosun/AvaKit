@@ -144,12 +144,21 @@ deployed commit.
      crashed or suspended server holding the lock, the day's limit can be passed by one
      transaction or payment. Closes when the takeover is atomic (a lock that carries its
      holder's token, and a takeover that checks it).
-   - Also: when an earlier payment settled without its call saying so, the next `x402_pay`
-     for the same thing says that once and pays nothing. A client that closes the connection
-     while that call is still asking the chain never hears it, but the log counts it as said
-     (`settled_since`, `packages/mcp/src/policy/payments.ts`), so a call from a new session
-     pays again. Closes when it counts as said only once the same client has asked for
-     something else after it.
+   - Also: when an earlier payment from the last 24 hours settled without its call saying so,
+     the next `x402_pay` for the same thing says that once and pays nothing. A client that
+     closes the connection while that call is still asking the chain never hears it, but the
+     log counts it as said (`settled_since`, `packages/mcp/src/policy/payments.ts`), so a call
+     from a new session pays again. Nor does the server notice a client that gives up on a
+     call without cancelling it, as version 1 of the MCP Python SDK does after a timeout: the
+     same call made again pays again, within the limits, and only its answer names the first
+     payment (`otherPayments`). Closes when a payment counts as told only once the same
+     client has asked for something else after it.
+   - Also: with `X402_SETTLER_KEY`, an app from the `x402-api` template
+     (`packages/create-avalanche-app/templates/x402-api/lib/facilitator.ts`) settles a payment
+     whose client has stopped waiting in line, and answers `settlement_pending` for one it
+     cannot see on chain within a minute, without looking it up later by itself. The client
+     has to check the transaction the answer names. Closes when the template passes over a
+     payment whose client is gone, and accepts one that is sent again after it has settled.
 
 ## Validation
 
