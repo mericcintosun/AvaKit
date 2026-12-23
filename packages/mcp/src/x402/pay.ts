@@ -43,6 +43,7 @@ import { ALLOW_MAINNET_ENV, mainnetOpenedByOperator } from "../guards.js";
 import { AUDIT_DIR_ENV, type AuditEntry, auditLog } from "../policy/audit.js";
 import { type Call, note, recordRefusal, unheard } from "../policy/authorize.js";
 import {
+  amountIn,
   assertPayableUrl,
   assertPaymentNotCancelled,
   assertWithinLimits,
@@ -54,6 +55,7 @@ import {
   recordAuthorized,
   refuseOpenPayment,
   refuseSettledSince,
+  settledPayments,
   shownUrl,
   stillUsable,
   unsettledPayments,
@@ -85,6 +87,8 @@ export const QUOTE_TIMEOUT_MS = 15_000;
  * seconds an MCP client waits for a tool by default.
  */
 export const PAID_TIMEOUT_MS = 40_000;
+/** How `send` ends its error when no connection was made: nothing of the request left this machine. */
+const REFUSED_CONNECTION = "(ECONNREFUSED)";
 /** The most of a server's answer that is read. */
 export const MAX_RESPONSE_BYTES = 1_000_000;
 /** The most of a paid answer that is returned to the agent. */
@@ -403,7 +407,7 @@ async function ask(request: PaidRequest, signal: AbortSignal | undefined): Promi
     answer = await send(request, {}, QUOTE_TIMEOUT_MS, signal);
   } catch (error) {
     const why = reasonOf(error);
-    const hint = why.endsWith("(ECONNREFUSED)") ? " Nothing answers there: is it running?" : "";
+    const hint = why.endsWith(REFUSED_CONNECTION) ? " Nothing answers there: is it running?" : "";
     throw new ToolError(`${why}.${hint} ${NOTHING_PAID}`);
   }
   if (answer.status >= 300 && answer.status < 400) refuseRedirect(request, answer);
@@ -537,6 +541,8 @@ export interface Paid {
     /** The x402 error code the server gave for refusing the payment. */
     error?: string;
   };
+  /** The other payments for the same thing that settled in the last day: this one may repeat one. */
+  otherPayments?: string;
   note?: string;
 }
 
@@ -816,14 +822,12 @@ export async function pay(
 
   const fields = describedPayment(proposal);
   const usableUntil = new Date(Number(sent.validBefore) * 1000).toISOString();
+  /** The signature did not leave this process, so it holds up no later payment for the same thing. */
+  const noteNotSent = (reason: string): void => {
+    note({ ...fields, event: "unsettled", authNonce: sent.nonce, rule: NOT_SENT, reason });
+  };
   if (call.signal?.aborted) {
-    note({
-      ...fields,
-      event: "unsettled",
-      authNonce: sent.nonce,
-      rule: NOT_SENT,
-      reason: "the tool call was cancelled before the signature was sent; it was not sent",
-    });
+    noteNotSent("the tool call was cancelled before the signature was sent; it was not sent");
     throw new ToolError(
       "The tool call was cancelled after the payment was signed and before it was sent: it was " +
         "not sent, and nobody holds it. It still counts against today's limits.",
@@ -844,9 +848,14 @@ export async function pay(
       ...(outcome.transaction === undefined ? {} : { settlement: outcome.transaction }),
       ...(outcome.block === undefined ? {} : { block: outcome.block.toString() }),
       ...(outcome.settled ? {} : { reason: outcome.why }),
-      // Nobody hears of it from this call, so the next one for the same thing says it.
+      // This call's answer may reach nobody, so the next one for the same thing says it.
       ...(outcome.settled && unheard(call)
-        ? { rule: NOT_TOLD, reason: "nobody waited for the call any more, so nobody was told" }
+        ? {
+            rule: NOT_TOLD,
+            reason:
+              "the client had stopped waiting for the call, or had closed the server's standard " +
+              "input, so it may not have heard",
+          }
         : {}),
     });
     return outcome;
@@ -862,6 +871,14 @@ export async function pay(
       call.signal,
     );
   } catch (error) {
+    if (reasonOf(error).endsWith(REFUSED_CONNECTION)) {
+      noteNotSent(`no connection was made (${reasonOf(error)}); it was not sent`);
+      throw new ToolError(
+        `The payment of ${usdc(amount)} was signed and not sent. ${reasonOf(error)}: nothing answers ` +
+          "there any more. Nobody holds the signature, so pay again once something does. It still " +
+          "counts against today's limits.",
+      );
+    }
     const why = `the paid request failed: ${reasonOf(error)}`;
     const outcome = await settle({ why });
     throw new ToolError(
@@ -910,6 +927,7 @@ export async function pay(
     }
   }
   const served = second.status < 400;
+  const otherPayments = otherPaymentsFor(proposal, sent.nonce);
   return {
     paid: true,
     settled: outcome.settled,
@@ -948,6 +966,33 @@ export async function pay(
         : {}),
       ...(error === undefined ? {} : { error }),
     },
+    ...(otherPayments === undefined ? {} : { otherPayments }),
     ...(signer.source === "session" ? { note: SESSION_NOTE } : {}),
   };
+}
+
+/**
+ * What an answer says of the other payments for the same thing that settled in
+ * the last day, if there are any. A client that gave up on a call without a
+ * word and made it again learns here that it has paid before.
+ */
+function otherPaymentsFor(proposal: PaymentProposal, nonce: Hex): string | undefined {
+  let settled: AuditEntry[];
+  try {
+    settled = settledPayments(proposal).filter((entry) => entry.authNonce !== nonce);
+  } catch {
+    // A log that cannot be read must not take the place of an answer that was paid for.
+    return undefined;
+  }
+  const latest = settled.at(-1);
+  if (!latest) return undefined;
+  const { settlement } = latest;
+  return (
+    (settled.length === 1
+      ? "Another payment for this URL and payee settled in the last 24 hours: "
+      : `${settled.length} other payments for this URL and payee settled in the last 24 hours, the latest: `) +
+    `${amountIn(latest)} at ${latest.time}` +
+    `${settlement && isHash(settlement) ? `, in ${settlement}` : ""}. If this call was made again ` +
+    "because the answer to that one never came, this is a second payment for the same thing."
+  );
 }

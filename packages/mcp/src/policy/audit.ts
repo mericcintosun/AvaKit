@@ -72,7 +72,8 @@ const MAX_REASON = 400;
  *
  *   • authorized: the authorization is signed and about to be sent to the server;
  *   • settled: the transaction that moved the money is on chain, and was checked
- *     (`rule` is `not_told` when nobody waited for the call any more by then);
+ *     (`rule` is `not_told` when the client had stopped waiting for the call, or had
+ *     closed the server's standard input, by then: it may not have heard);
  *   • unsettled: no such transaction could be found or checked (`reason` says
  *     why). The authorization can still be used until `validBefore`, unless
  *     `rule` is `not_sent`: then its signature never left this process.

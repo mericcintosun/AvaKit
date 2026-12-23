@@ -105,9 +105,11 @@ export interface Call {
 }
 
 /**
- * Whether nobody will hear what `call` answers: its client stopped waiting for
- * it, or closed this process's standard input, which is how an MCP client ends a
- * session over stdio. The SDK's transport does not pass that second one on.
+ * Whether it may be that nobody hears what `call` answers: its client stopped
+ * waiting for it, or closed this process's standard input, which is how an MCP
+ * client ends a session over stdio (a script that pipes its requests in does the
+ * same, and may still read). The SDK's transport does not pass that second one
+ * on. A client that gives up without a word cannot be told from one that reads.
  */
 export function unheard(call: Call): boolean {
   return call.signal?.aborted === true || process.stdin.readableEnded;

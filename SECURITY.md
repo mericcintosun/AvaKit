@@ -172,8 +172,10 @@ scheme, never Permit2, usable for at most an hour; at most `AVAKIT_MAX_USDC_PAYM
 signed, settled or not; no second payment for the same URL and payee (the query, the
 method and the body are not compared) while an earlier one can still be settled, calls
 that overlap included, nor while the chain cannot say what became of it, nor, when it
-settled without its call saying so, before the agent has been told that once; and a
-person's confirmation above `AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment
+settled in the last 24 hours without its call saying so, before the agent has been told
+that once (a client that gives up on a call without telling the server is not noticed: its
+next call pays again, and the answer names the earlier payment); and a person's
+confirmation above `AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment
 while it is not set. The signer checks the token, chain, amount and expiry again when it
 signs, and signs nothing else for the x402 client. A payment is reported as settled only
 when a transaction on chain used its authorization and moved exactly the amount to the

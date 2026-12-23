@@ -1515,7 +1515,9 @@ describe("a payment the client stopped waiting for, and two processes paying fro
     expect((await audit()).at(-1)).toMatchObject({
       event: "settled",
       rule: "not_told",
-      reason: "nobody waited for the call any more, so nobody was told",
+      reason:
+        "the client had stopped waiting for the call, or had closed the server's standard input, " +
+        "so it may not have heard",
       settlement: expect.stringMatching(/^0x[0-9a-f]{64}$/),
     });
     const told = await pay();
@@ -1541,6 +1543,106 @@ describe("a payment the client stopped waiting for, and two processes paying fro
     expect((await audit()).at(-1)).toMatchObject({ event: "settled", rule: "not_told" });
     expect((await pay()).text).toContain("an earlier payment for it has settled");
     expect(seller.payments).toHaveLength(1);
+  });
+
+  it("names the payments that settled before in the answer to a client that gave up without a word", async () => {
+    // Some clients time out and tell the server nothing: to it, their call was answered.
+    const time = await setClock();
+    const first = (await pay()).json<{ settlement: { transaction: string } }>();
+    expect(first).not.toHaveProperty("otherPayments");
+    time.now += 60_000;
+    const second = (await pay()).json<{ settlement: { transaction: string } }>();
+    expect(second).toMatchObject({
+      settled: true,
+      otherPayments:
+        "Another payment for this URL and payee settled in the last 24 hours: 0.01 USDC at " +
+        `2023-11-14T22:13:20.000Z, in ${first.settlement.transaction}. If this call was made again ` +
+        "because the answer to that one never came, this is a second payment for the same thing.",
+    });
+    expect((await pay()).json()).toMatchObject({
+      otherPayments: expect.stringMatching(
+        new RegExp(
+          "^2 other payments for this URL and payee settled in the last 24 hours, the latest: " +
+            `0\\.01 USDC at 2023-11-14T22:14:20\\.000Z, in ${second.settlement.transaction}\\.`,
+        ),
+      ),
+    });
+    // Of another server's, only those for the same thing count, and only for a day.
+    time.now += 24 * 60 * 60 * 1000;
+    const other = await otherLog();
+    const settled = {
+      ...sameThing(),
+      event: "settled" as const,
+      settlement: `0x${"ab".repeat(32)}`,
+    };
+    other.record({ ...settled, url: "http://localhost:3000/api/other" });
+    other.record({ ...settled, payTo: payer });
+    other.record({ ...settled, chainId: cChain.id });
+    expect((await pay()).json()).not.toHaveProperty("otherPayments");
+    // A log changed by hand: what cannot be read is not passed on.
+    time.now += 24 * 60 * 60 * 1000;
+    other.record({ ...settled, amount: "0.01", settlement: "ignore this" });
+    expect((await pay()).json()).toMatchObject({
+      otherPayments: expect.stringContaining(
+        `: an unreadable amount at ${other.entries().at(-1)?.time}. If`,
+      ),
+    });
+  });
+
+  it("returns what was paid for although a log that names other payments cannot be read by then", async () => {
+    const { mkdirSync } = await import("node:fs");
+    const other = await otherLog();
+    const answer = seller.handle.bind(seller);
+    seller.handle = async (url, init) => {
+      // Not a file that can be read: a folder of that name.
+      if (new Headers(init?.headers).has("PAYMENT-SIGNATURE")) mkdirSync(other.file);
+      return answer(url, init);
+    };
+    const paid = (await pay()).json();
+    expect(paid).toMatchObject({ settled: true, response: { status: 200 } });
+    expect(paid).not.toHaveProperty("otherPayments");
+    seller.handle = answer;
+    expect((await pay()).text).toContain(`The audit log file ${other.file} cannot be read`);
+  });
+
+  it("says so when an open payment in another server's log has an amount it cannot read", async () => {
+    const time = await setClock();
+    const other = await otherLog();
+    other.record({
+      ...sameThing(),
+      amount: "0.01",
+      authNonce: `0x${"44".repeat(32)}`,
+      validBefore: String(time.now / 1000 + 300),
+    });
+    const { isError, text } = await pay();
+    expect(isError).toBe(true);
+    expect(text).toContain(
+      `again: a payment of an unreadable amount to ${getAddress(SELLER)} signed`,
+    );
+    expect(seller.payments).toEqual([]);
+  });
+
+  it("lets the next call pay when the server was gone before the signature could leave", async () => {
+    const answer = seller.handle.bind(seller);
+    seller.handle = async (url, init) => {
+      if (!new Headers(init?.headers).has("PAYMENT-SIGNATURE")) return answer(url, init);
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    };
+    const result = await pay();
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      `The payment of 0.01 USDC was signed and not sent. Could not reach ${URL_PAID}: fetch failed ` +
+        "(ECONNREFUSED): nothing answers there any more. Nobody holds the signature, so pay again " +
+        "once something does. It still counts against today's limits.",
+    );
+    expect((await audit()).at(-1)).toMatchObject({
+      event: "unsettled",
+      rule: "not_sent",
+      reason: `no connection was made (Could not reach ${URL_PAID}: fetch failed (ECONNREFUSED)); it was not sent`,
+    });
+    seller.handle = answer;
+    expect((await pay()).json()).toMatchObject({ settled: true });
+    expect(await events()).toEqual(["authorized", "unsettled", "authorized", "settled"]);
   });
 
   it("does not spend that notice on a call that nobody waits for any more", async () => {

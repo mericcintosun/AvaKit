@@ -62,7 +62,7 @@ import {
 
 const NOTHING_PAID = "Nothing was signed or paid.";
 const ONLY_THE_OPERATOR = "Only the person running the server can change it.";
-/** The rule of the `settled` entry of a payment whose call nobody waited for any more. */
+/** The rule of the `settled` entry of a payment whose client may not have heard of it (`unheard`). */
 export const NOT_TOLD = "not_told";
 /** The rule of the `unsettled` entry of a payment that was signed and never sent: nobody can settle it. */
 export const NOT_SENT = "not_sent";
@@ -395,6 +395,7 @@ export async function recordAuthorized(
  * refuseSettledSince has told about is not listed again.
  */
 export function unsettledPayments(proposal: PaymentProposal): AuditEntry[] {
+  const isForIt = forTheSameThing(proposal);
   const log = auditLog();
   const own = log.entries();
   const others = otherFiles(log.dir, log.file).flatMap((file) => file.entries);
@@ -417,22 +418,52 @@ export function unsettledPayments(proposal: PaymentProposal): AuditEntry[] {
     ),
   ]);
   const yesterday = clock.now() - 24 * 60 * 60 * 1000;
-  const who = proposal.signer.address.toLowerCase();
-  const payTo = proposal.payTo.toLowerCase();
-  const url = shownUrl(proposal.url);
   return entries.filter(
     (entry) =>
       entry.event === "authorized" &&
-      entry.chainId === proposal.chain.id &&
-      entry.signer?.toLowerCase() === who &&
-      entry.payTo?.toLowerCase() === payTo &&
-      entry.url === url &&
+      isForIt(entry) &&
       typeof entry.authNonce === "string" &&
       !known.has(entry.authNonce.toLowerCase()) &&
       typeof entry.validBefore === "string" &&
       /^\d{1,10}$/.test(entry.validBefore) &&
       (stillUsable(entry) || Date.parse(entry.time) > yesterday),
   );
+}
+
+/**
+ * The payments of this wallet for the same resource and payee that a log on
+ * this machine calls settled, from the last day, the latest last. A client that
+ * gave up on one of those calls without cancelling it never read its answer,
+ * and nothing here shows that: so the next answer names them (pay.ts).
+ */
+export function settledPayments(proposal: PaymentProposal): AuditEntry[] {
+  const isForIt = forTheSameThing(proposal);
+  const log = auditLog();
+  const yesterday = clock.now() - 24 * 60 * 60 * 1000;
+  return [...log.entries(), ...otherFiles(log.dir, log.file).flatMap((file) => file.entries)]
+    .filter(
+      (entry) => entry.event === "settled" && isForIt(entry) && Date.parse(entry.time) > yesterday,
+    )
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+}
+
+/** Whether an entry is about this wallet and the same resource, payee and chain as `proposal`. */
+function forTheSameThing(proposal: PaymentProposal): (entry: AuditEntry) => boolean {
+  const who = proposal.signer.address.toLowerCase();
+  const payTo = proposal.payTo.toLowerCase();
+  const url = shownUrl(proposal.url);
+  return (entry) =>
+    entry.chainId === proposal.chain.id &&
+    entry.signer?.toLowerCase() === who &&
+    entry.payTo?.toLowerCase() === payTo &&
+    entry.url === url;
+}
+
+/** What `entry` says was paid. In a log changed by hand it may not be a number. */
+export function amountIn(entry: AuditEntry): string {
+  return /^\d{1,40}$/.test(entry.amount ?? "")
+    ? usdc(BigInt(entry.amount as string))
+    : "an unreadable amount";
 }
 
 /** Whether the server can still settle `payment`: its authorization has not expired. */
@@ -448,7 +479,7 @@ export function stillUsable(payment: AuditEntry): boolean {
 export function refuseSettledSince(proposal: PaymentProposal, earlier: AuditEntry): never {
   const refusal = new PolicyRefusal(
     `Not paying ${shownUrl(proposal.url)} again yet: an earlier payment for it has settled. USDC's ` +
-      `contract says that the authorization of ${usdc(BigInt(earlier.amount ?? "0"))} to ` +
+      `contract says that the authorization of ${amountIn(earlier)} to ` +
       `${proposal.payTo}, signed at ${earlier.time}, was used, so that money has left the wallet. If ` +
       `what it paid for never came, calling x402_pay again pays a second time. ${NOTHING_PAID}`,
     SETTLED_SINCE,
@@ -471,7 +502,7 @@ export function refuseSettledSince(proposal: PaymentProposal, earlier: AuditEntr
 export function refuseOpenPayment(proposal: PaymentProposal, open: AuditEntry): never {
   const until = new Date(Number(open.validBefore) * 1000).toISOString();
   const refusal = new PolicyRefusal(
-    `Refusing to pay ${shownUrl(proposal.url)} again: a payment of ${usdc(BigInt(open.amount ?? "0"))} ` +
+    `Refusing to pay ${shownUrl(proposal.url)} again: a payment of ${amountIn(open)} ` +
       `to ${proposal.payTo} signed at ${open.time} has not been seen to settle, and ` +
       (stillUsable(open)
         ? `the server can still use it until ${until}. Paying again now could pay twice for one ` +
