@@ -37,10 +37,10 @@ Settling sends the transaction that moves the USDC, and pays its fee in AVAX. By
 
 When a payment does not go through:
 
-- **Refused, or not settled:** the client gets a 402 with x402's error code, and what the facilitator or the chain said is in the server's log. A payment for another price or payee than the current one is refused without a line in the log.
-- **`settlement_pending`** is not a refusal: the payment may still go through. The answer's `PAYMENT-RESPONSE` header names the transaction, so the client can look it up before it pays again.
-- **A 502:** the facilitator gave no answer, or does not settle on this app's chain. Once settling has begun, the answer says that the payment may have gone through all the same.
-- **A client that stops waiting** while its payment is being settled is charged all the same, and with `X402_SETTLER_KEY` also while its payment waits in line.
+- **Refused, or not settled:** the client gets a 402 with x402's error code, in the answer's body when the payment is refused and in its `PAYMENT-RESPONSE` header (JSON in base64) when it did not settle. What the facilitator or the chain said is in the server's log. A payment for another price or payee than the current one is refused with "No matching payment requirements", and without a line in the log.
+- **`settlement_pending`** is not a refusal: the payment may still go through. The same header names the transaction, so the client can look it up before it pays again.
+- **A 502:** the answer says why. The app could not read the chain, or the facilitator gave no answer or does not settle on this app's chain. Once settling has begun, the answer says that the payment may have gone through all the same.
+- **A client that stops waiting** after it has sent its payment is charged all the same, if the payment passes the check and the route answers without an error.
 
 On the C-Chain a settlement can cost more than this app's default price of $0.001: set `X402_PRICE` to cover what it costs you.
 

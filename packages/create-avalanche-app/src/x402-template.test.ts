@@ -690,6 +690,7 @@ describe("the x402-api template's settings", () => {
   interface X402 {
     settings(): { settlement: Record<string, unknown>; problems: string[] };
     resourceServer(): { initialize(): Promise<void> };
+    publicClient(): { transport: { url?: string } };
   }
   let x402: X402;
   beforeEach(async () => {
@@ -794,6 +795,17 @@ describe("the x402-api template's settings", () => {
         "X402_SETTLER_KEY is not a private key (64 hex characters). Its value is not shown.",
       );
       expect(problems.join()).not.toContain(notAKey);
+    }
+  });
+
+  it("reach the chain at the URL as it is usually written, which is what the log can cut down", async () => {
+    const { forLog } = await lib("facilitator.ts");
+    for (const written of [`https:/rpc.example/${SECRET}`, `https:\\\\rpc.example\\${SECRET}`]) {
+      vi.stubEnv("X402_RPC_URL", written);
+      expect(x402.settings().problems, written).toEqual([]);
+      const { url } = x402.publicClient().transport;
+      expect(url, written).toBe(`https://rpc.example/${SECRET}`);
+      expect(forLog(`URL: ${url}`), written).toBe("URL: https://rpc.example");
     }
   });
 

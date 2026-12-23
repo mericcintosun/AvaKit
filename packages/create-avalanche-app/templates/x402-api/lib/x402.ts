@@ -162,7 +162,8 @@ export function settings(): Settings {
 /** How the server reaches the chain: X402_RPC_URL, or AvaKit's public endpoints. */
 function transport(): Transport {
   const rpc = env("X402_RPC_URL");
-  return rpc ? http(rpc) : getRpcTransport(CHAIN);
+  // In its usual spelling: an error quotes it, and forLog() goes by the "//" to cut it down.
+  return rpc ? http(new URL(rpc).href) : getRpcTransport(CHAIN);
 }
 
 /** A client that reads this app's chain. */
