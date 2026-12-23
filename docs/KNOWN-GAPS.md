@@ -144,6 +144,12 @@ deployed commit.
      crashed or suspended server holding the lock, the day's limit can be passed by one
      transaction or payment. Closes when the takeover is atomic (a lock that carries its
      holder's token, and a takeover that checks it).
+   - Also: when an earlier payment settled without its call saying so, the next `x402_pay`
+     for the same thing says that once and pays nothing. A client that closes the connection
+     while that call is still asking the chain never hears it, but the log counts it as said
+     (`settled_since`, `packages/mcp/src/policy/payments.ts`), so a call from a new session
+     pays again. Closes when it counts as said only once the same client has asked for
+     something else after it.
 
 ## Validation
 
@@ -162,7 +168,7 @@ deployed commit.
       (`.github/ISSUE_TEMPLATE/first-run-report.yml`), with public transaction links.
 10. **The browser tests cover one template, and nobody signs in.** *Low.* `apps/web/e2e`
     drives avakit.dev/new and a scaffolded `nft-mint` app on a local chain on every pull
-    request, and /new on Fuji daily. The other seven templates are built in CI, not clicked
+    request, and /new on Fuji daily. The other eight templates are built in CI, not clicked
     through. The social login test stops at Web3Auth's sign-in page.
     - Evidence: `apps/web/e2e/README.md`; `.github/workflows/e2e-browser.yml`.
     - Closes when: the other Fuji templates have specs, and a Google sign-in that ends in a
@@ -197,14 +203,16 @@ deployed commit.
       passes.
     - Closes when: that issue opens. Follow its checklist, which removes the templates'
       `npmrc`, this entry and the workflow.
-14. **`pnpm audit` reports three advisories below high.** *Low.* `uuid` (moderate,
+14. **`pnpm audit` reports four advisories below high.** *Low.* `uuid` (moderate,
     GHSA-w5hq-g745-h8pq) and `elliptic` (low, GHSA-848j-6mx2-7j84, no patched release) come
     in through `@web3auth/modal`, which every app with social login installs. `esbuild` (low,
     GHSA-g7r4-m6w7-qqqr, its dev server on Windows) comes in through `tsup`, at build time
-    only. CI fails only on high or critical. The Workers' lockfiles have none.
+    only. `hono` (low, GHSA-fchq-xxfc-3c5m) comes in through `@modelcontextprotocol/sdk`, for
+    the HTTP transports that `@avakit/mcp` does not use, and is not in what it publishes. CI
+    fails only on high or critical. The Workers' lockfiles have none.
     - Evidence: `pnpm audit`; `npm audit` in `services/faucet` and `services/telemetry`.
-    - Closes when: Web3Auth's dependencies move to patched versions, and tsup to esbuild
-      0.28.1 or later.
+    - Closes when: Web3Auth's dependencies move to patched versions, tsup to esbuild
+      0.28.1 or later, and the lockfile to hono 4.13.26 or later.
 15. **Major upgrades are pending.** *Low.* The repository is on TypeScript 6, Vitest 4,
     Vite 7 (Studio's UI), tsup 8, Ink 7, framer-motion 12 (the website) and wagmi 2
     (`eerc-token`, which the eERC SDK holds on 2.x). On 2026-11-22 npm had TypeScript 7,
@@ -246,7 +254,7 @@ Low-severity debt, each checked in the code on 2026-11-22.
 | `humanizeError` also matches wallet errors by their wording | `packages/react/src/utils.ts:105` | errors are mapped by code only |
 | The Web3Auth SDK is typed structurally, so an SDK change can break the adapter without a type error | `packages/core/src/adapters/web3auth.ts:59` | the adapter is type-checked against the SDK |
 | `ReadContractParams` and `ChainRef` are not exported from the package entry | `packages/core/src/index.ts:42-61` | both are exported |
-| `estimate_gas` and `read_chain` give AVAX as `Number(wei) / 1e18`; the wei next to it is exact | `packages/mcp/src/server.ts:324` and `:399` | `formatEther`, as `wallet_status` does |
+| `estimate_gas` and `read_chain` give AVAX as `Number(wei) / 1e18`; the wei next to it is exact | `packages/mcp/src/server.ts:532` and `:607` | `formatEther`, as `wallet_status` does |
 | `token-bridge` clears its "in flight" banner after a fixed 12 seconds | `packages/create-avalanche-app/templates/token-bridge/components/demo.tsx:162` | it waits for the remote balance to change |
 | `docs/04-adr.md` still lists an AvaCloud WaaS adapter, which was never built | `docs/04-adr.md:14` | the ADR is amended |
 | The animation rule is checked in the templates only: Studio's UI and the website run CSS keyframe animations of their own | `packages/studio/ui/src/components/BootSplash.tsx:109`, `packages/studio/ui/src/index.css:84`, `apps/web/app/[locale]/new/live-demo.tsx:155` | they move to Framer Motion, or `docs/11-conventions.md` names them |

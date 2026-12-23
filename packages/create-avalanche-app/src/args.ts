@@ -54,9 +54,9 @@ const VALUE_FLAGS = new Map<string, ValueFlag>([
   ["--chain", "chain"],
   ["-c", "chain"],
   ["--pm", "pm"],
-  // `--wallet` was removed: every scaffold now ships all three wallets (burner,
-  // injected, web3auth), so the flag chose nothing. It is still accepted, with
-  // its value, so an old invocation keeps working instead of failing as unknown.
+  // `--wallet` was removed: every scaffold ships the wallets its template
+  // supports, so the flag chose nothing. It is still accepted, with its value,
+  // so an old invocation keeps working instead of failing as unknown.
   ["--wallet", "wallet"],
   ["-w", "wallet"],
 ]);
