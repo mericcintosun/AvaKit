@@ -116,13 +116,13 @@ const SIGNATURES: { tool: string; takes: string; returns: string }[] = [
     tool: "x402_quote",
     takes: "url",
     returns:
-      'From 0.5.0: url, paymentRequired and, when the API asks for payment, x402Version, server (its own words) and offers. Each offer has scheme, network, chain, asset, amount (in the smallest unit of the token), price (in USDC), payTo, maxTimeoutSeconds and payable: true when x402_pay supports the offer and it is within AVAKIT_MAX_USDC_PAYMENT, else the reason. A supported offer also has confirmation ("asked" when a person would have to approve it, else "not needed"). The session and day limits, the balance and what mainnet needs are checked only by x402_pay. Sends a GET and signs nothing.',
+      'From 0.5.0: url, paymentRequired and, when the API asks for payment, x402Version, server (its own words) and offers. Each offer has scheme, network, chain, asset, amount (in the smallest unit of the token), price (in USDC), payTo and maxTimeoutSeconds (null for one the API did not write as such), and payable: true when x402_pay supports the offer, it is within AVAKIT_MAX_USDC_PAYMENT, its chain is open (mainnet needs AVAKIT_ALLOW_MAINNET=1) and there is a wallet to pay from, else the reason. A supported offer also has confirmation ("asked" when a person would have to approve it, else "not needed"). The session and day limits, the balance, confirm: true and an earlier payment for the same thing are checked only by x402_pay. Sends a GET and signs nothing.',
   },
   {
     tool: "x402_pay",
     takes: "url, method?, body?, contentType?, maxAmount?, chain?, confirm?",
     returns:
-      'From 0.5.0: paid, settled, url, chain, amount, payTo, from, wallet ("session" or "env"), settlement (transaction, block and explorerUrl when it settled; why and usableUntil when it did not) and response (the status and contentType the API answered with and, when the status is below 400, its body, at most 20,000 characters).',
+      'From 0.5.0: paid, settled, url, chain, amount, payTo, from, wallet ("session" or "env"), settlement (transaction, block and explorerUrl when it settled; why when it did not, and usableUntil while it still can) and response (the status and contentType the API answered with and, when the status is below 400, its body, at most 20,000 characters).',
   },
   {
     tool: "wallet_status",
@@ -381,7 +381,8 @@ export default function McpDocs() {
         </li>
         <li>
           It never sends AVAX: a call with a non-zero <C>value</C> is refused unless you sign with
-          your own key.
+          your own key. Besides gas it pays only x402 APIs, from 0.5.0, in test USDC somebody sent
+          to it.
         </li>
         <li>
           Every signing result says who signed: <C>signer.source</C>, or <C>wallet</C> in the result
@@ -485,8 +486,9 @@ export default function McpDocs() {
         <C>0</C> to confirm every transaction. Every decision is written to an audit log in{" "}
         <C>~/.avakit/audit</C> before anything goes out, each line chained to the one before by its
         SHA-256 hash. <C>agent_activity</C> shows it, and <C>npx @avakit/mcp audit &lt;file&gt;</C>{" "}
-        reads every transaction in a log back from the chain and compares it, so a log rewritten
-        with fresh hashes is caught too. The{" "}
+        reads every transaction and payment in a log back from the chain and compares it, so a line
+        changed to say something else is caught even with fresh hashes. It cannot show what was left
+        out of the file. The{" "}
         <A href="https://github.com/mericcintosun/AvaKit/tree/main/packages/mcp#spending-limits-a-persons-confirmation-and-the-audit-log">
           package README
         </A>{" "}
@@ -535,9 +537,15 @@ export default function McpDocs() {
       <P>
         <C>settled: true</C> means that <C>@avakit/mcp</C> read the transaction from the chain
         itself: it succeeded, used this authorization and moved exactly the amount to the address
-        that was paid. Otherwise the result says why, and until when the signature can still be
-        used; while it can, a second payment to the same address for the same URL, whatever its
-        query, is refused.
+        that was paid. Otherwise the result says why and, while the signature can still be used,
+        until when.
+      </P>
+      <P>
+        Until then a second payment to the same address for the same URL is refused. Only the URL
+        without its query is compared, so pay for several things at one URL one after the other.
+        When an earlier payment settled without its call saying so, the next call for the same thing
+        says that once and pays nothing. While the chain cannot say what became of it, nothing is
+        paid for that thing.
       </P>
       <P>
         To try it for free on Fuji, make an API of your own from the <C>x402-api</C> template:
