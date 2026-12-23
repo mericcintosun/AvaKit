@@ -431,20 +431,32 @@ export function unsettledPayments(proposal: PaymentProposal): AuditEntry[] {
 }
 
 /**
- * The payments of this wallet for the same resource and payee that a log on
- * this machine calls settled, from the last day, the latest last. A client that
- * gave up on one of those calls without cancelling it never read its answer,
- * and nothing here shows that: so the next answer names them (pay.ts).
+ * The payments of this wallet for the same resource and payee that settled in
+ * the last day, as far as the logs on this machine show, the latest last: the
+ * `settled` entry of each or, when it settled after its call had ended and a
+ * later one found that out (refuseSettledSince), its `authorized` entry. A
+ * client that gave up on one of those calls without cancelling it never read
+ * its answer, and nothing here shows that: so the next answer names them (pay.ts).
  */
 export function settledPayments(proposal: PaymentProposal): AuditEntry[] {
   const isForIt = forTheSameThing(proposal);
   const log = auditLog();
+  const entries = [log.entries(), ...otherFiles(log.dir, log.file).map((file) => file.entries)];
+  const foundOut = new Set(
+    entries
+      .flat()
+      .filter((entry) => entry.rule === SETTLED_SINCE)
+      .map((entry) => entry.authNonce?.toLowerCase()),
+  );
   const yesterday = clock.now() - 24 * 60 * 60 * 1000;
-  return [...log.entries(), ...otherFiles(log.dir, log.file).flatMap((file) => file.entries)]
-    .filter(
-      (entry) => entry.event === "settled" && isForIt(entry) && Date.parse(entry.time) > yesterday,
-    )
-    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  const settled = new Map<string, AuditEntry>();
+  for (const entry of entries.flat()) {
+    const nonce = entry.authNonce?.toLowerCase();
+    if (!nonce || !isForIt(entry) || !(Date.parse(entry.time) > yesterday)) continue;
+    const late = entry.event === "authorized" && foundOut.has(nonce) && !settled.has(nonce);
+    if (entry.event === "settled" || late) settled.set(nonce, entry);
+  }
+  return [...settled.values()].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
 }
 
 /** Whether an entry is about this wallet and the same resource, payee and chain as `proposal`. */

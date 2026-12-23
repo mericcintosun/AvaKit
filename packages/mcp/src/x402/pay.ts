@@ -87,8 +87,6 @@ export const QUOTE_TIMEOUT_MS = 15_000;
  * seconds an MCP client waits for a tool by default.
  */
 export const PAID_TIMEOUT_MS = 40_000;
-/** How `send` ends its error when no connection was made: nothing of the request left this machine. */
-const REFUSED_CONNECTION = "(ECONNREFUSED)";
 /** The most of a server's answer that is read. */
 export const MAX_RESPONSE_BYTES = 1_000_000;
 /** The most of a paid answer that is returned to the agent. */
@@ -407,7 +405,7 @@ async function ask(request: PaidRequest, signal: AbortSignal | undefined): Promi
     answer = await send(request, {}, QUOTE_TIMEOUT_MS, signal);
   } catch (error) {
     const why = reasonOf(error);
-    const hint = why.endsWith(REFUSED_CONNECTION) ? " Nothing answers there: is it running?" : "";
+    const hint = why.endsWith("(ECONNREFUSED)") ? " Nothing answers there: is it running?" : "";
     throw new ToolError(`${why}.${hint} ${NOTHING_PAID}`);
   }
   if (answer.status >= 300 && answer.status < 400) refuseRedirect(request, answer);
@@ -822,12 +820,14 @@ export async function pay(
 
   const fields = describedPayment(proposal);
   const usableUntil = new Date(Number(sent.validBefore) * 1000).toISOString();
-  /** The signature did not leave this process, so it holds up no later payment for the same thing. */
-  const noteNotSent = (reason: string): void => {
-    note({ ...fields, event: "unsettled", authNonce: sent.nonce, rule: NOT_SENT, reason });
-  };
   if (call.signal?.aborted) {
-    noteNotSent("the tool call was cancelled before the signature was sent; it was not sent");
+    note({
+      ...fields,
+      event: "unsettled",
+      authNonce: sent.nonce,
+      rule: NOT_SENT,
+      reason: "the tool call was cancelled before the signature was sent; it was not sent",
+    });
     throw new ToolError(
       "The tool call was cancelled after the payment was signed and before it was sent: it was " +
         "not sent, and nobody holds it. It still counts against today's limits.",
@@ -871,14 +871,8 @@ export async function pay(
       call.signal,
     );
   } catch (error) {
-    if (reasonOf(error).endsWith(REFUSED_CONNECTION)) {
-      noteNotSent(`no connection was made (${reasonOf(error)}); it was not sent`);
-      throw new ToolError(
-        `The payment of ${usdc(amount)} was signed and not sent. ${reasonOf(error)}: nothing answers ` +
-          "there any more. Nobody holds the signature, so pay again once something does. It still " +
-          "counts against today's limits.",
-      );
-    }
+    // Whatever the error says, the server may hold the signature. "Connection refused" too: after a
+    // 421, fetch sends the request once more, on a new connection, and that is the one refused.
     const why = `the paid request failed: ${reasonOf(error)}`;
     const outcome = await settle({ why });
     throw new ToolError(
@@ -973,8 +967,8 @@ export async function pay(
 
 /**
  * What an answer says of the other payments for the same thing that settled in
- * the last day, if there are any. A client that gave up on a call without a
- * word and made it again learns here that it has paid before.
+ * the last day, if there are any. A client that missed what an earlier call
+ * said, and made it again, learns here that it has paid before.
  */
 function otherPaymentsFor(proposal: PaymentProposal, nonce: Hex): string | undefined {
   let settled: AuditEntry[];
@@ -991,7 +985,8 @@ function otherPaymentsFor(proposal: PaymentProposal, nonce: Hex): string | undef
     (settled.length === 1
       ? "Another payment for this URL and payee settled in the last 24 hours: "
       : `${settled.length} other payments for this URL and payee settled in the last 24 hours, the latest: `) +
-    `${amountIn(latest)} at ${latest.time}` +
+    // Of one that settled after its call had ended, the log has only when it was signed.
+    `${amountIn(latest)}${latest.event === "settled" ? "" : ", signed"} at ${latest.time}` +
     `${settlement && isHash(settlement) ? `, in ${settlement}` : ""}. If this call was made again ` +
     "because the answer to that one never came, this is a second payment for the same thing."
   );

@@ -10,7 +10,10 @@
  * the chain shows it; and every decision is in the audit log.
  */
 
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { cChain, fuji } from "@avakit/core";
 import { type Address, getAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -25,6 +28,8 @@ const SELLER = "0x000000000000000000000000000000000000bEEF";
 const URL_PAID = "http://localhost:3000/api/paid";
 /** One USDC, in its smallest unit. */
 const USDC = 1_000_000n;
+/** Node's own, kept from before the tests put the fake network in its place. */
+const nodeFetch = globalThis.fetch;
 
 let mcp: Connection;
 let net: FakeNetwork;
@@ -1573,6 +1578,7 @@ describe("a payment the client stopped waiting for, and two processes paying fro
     const settled = {
       ...sameThing(),
       event: "settled" as const,
+      authNonce: `0x${"45".repeat(32)}`,
       settlement: `0x${"ab".repeat(32)}`,
     };
     other.record({ ...settled, url: "http://localhost:3000/api/other" });
@@ -1587,6 +1593,38 @@ describe("a payment the client stopped waiting for, and two processes paying fro
         `: an unreadable amount at ${other.entries().at(-1)?.time}. If`,
       ),
     });
+  });
+
+  it("counts a payment that settled after its call had ended among those that settled before", async () => {
+    const time = await setClock();
+    seller.behaviour = "refuse";
+    expect((await pay()).json()).toMatchObject({ settled: false });
+    const { nonce } = authorizationOf(0);
+    net.fuji.settlePayment({ payer, payTo: getAddress(SELLER), amount: 10_000n, nonce });
+    seller.behaviour = "settle";
+    time.now += 60_000;
+    expect((await pay()).text).toContain("an earlier payment for it has settled");
+    // The log never calls that one settled: it has when it was signed, and that a later call found out.
+    const second = (await pay()).json<{ settlement: { transaction: string } }>();
+    expect(second).toMatchObject({
+      otherPayments:
+        "Another payment for this URL and payee settled in the last 24 hours: 0.01 USDC, signed at " +
+        "2023-11-14T22:13:20.000Z. If this call was made again because the answer to that one never " +
+        "came, this is a second payment for the same thing.",
+    });
+    time.now += 60_000;
+    expect((await pay()).json()).toMatchObject({
+      otherPayments: expect.stringMatching(
+        new RegExp(
+          "^2 other payments for this URL and payee settled in the last 24 hours, the latest: " +
+            `0\\.01 USDC at 2023-11-14T22:14:20\\.000Z, in ${second.settlement.transaction}\\.`,
+        ),
+      ),
+    });
+    expect(await events()).toEqual([
+      ...["authorized", "unsettled", "refused"],
+      ...["authorized", "settled", "authorized", "settled"],
+    ]);
   });
 
   it("returns what was paid for although a log that names other payments cannot be read by then", async () => {
@@ -1622,27 +1660,31 @@ describe("a payment the client stopped waiting for, and two processes paying fro
     expect(seller.payments).toEqual([]);
   });
 
-  it("lets the next call pay when the server was gone before the signature could leave", async () => {
-    const answer = seller.handle.bind(seller);
-    seller.handle = async (url, init) => {
-      if (!new Headers(init?.headers).has("PAYMENT-SIGNATURE")) return answer(url, init);
-      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
-    };
-    const result = await pay();
-    expect(result.isError).toBe(true);
-    expect(result.text).toBe(
-      `The payment of 0.01 USDC was signed and not sent. Could not reach ${URL_PAID}: fetch failed ` +
-        "(ECONNREFUSED): nothing answers there any more. Nobody holds the signature, so pay again " +
-        "once something does. It still counts against today's limits.",
-    );
-    expect((await audit()).at(-1)).toMatchObject({
-      event: "unsettled",
-      rule: "not_sent",
-      reason: `no connection was made (Could not reach ${URL_PAID}: fetch failed (ECONNREFUSED)); it was not sent`,
+  it("never takes a refused connection for proof that the server does not hold the signature", async () => {
+    // A real server and Node's own fetch: the server takes the signature, stops listening and
+    // answers 421. For that, fetch sends the request again on a new connection, which is refused.
+    const heard: unknown[] = [];
+    const server = createServer((request, response) => {
+      heard.push(request.headers["payment-signature"]);
+      server.close();
+      response.writeHead(421, { connection: "close" }).end();
     });
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    const { port } = server.address() as AddressInfo;
+    const answer = seller.handle.bind(seller);
+    seller.handle = async (url, init) =>
+      new Headers(init?.headers).has("PAYMENT-SIGNATURE")
+        ? nodeFetch(`http://127.0.0.1:${port}/`, init)
+        : answer(url, init);
+    const { isError, text } = await pay();
+    expect(heard).toEqual([expect.stringMatching(/^[\w+/=]{100,}$/)]);
+    expect(isError).toBe(true);
+    expect(text).toContain("fetch failed (ECONNREFUSED)");
+    expect(text).toContain("The server may still settle it until");
     seller.handle = answer;
-    expect((await pay()).json()).toMatchObject({ settled: true });
-    expect(await events()).toEqual(["authorized", "unsettled", "authorized", "settled"]);
+    expect((await pay()).text).toContain(`Refusing to pay ${URL_PAID} again`);
+    expect(await events()).toEqual(["authorized", "unsettled", "refused"]);
+    expect((await audit())[1]).not.toHaveProperty("rule");
   });
 
   it("does not spend that notice on a call that nobody waits for any more", async () => {
