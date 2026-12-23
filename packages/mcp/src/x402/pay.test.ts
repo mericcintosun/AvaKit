@@ -827,6 +827,32 @@ describe("whether a payment settled", () => {
     seller.behaviour = "settle";
     expect((await pay()).json()).toMatchObject({ settled: true });
   });
+
+  it("gives a node that is behind a few seconds to show the settlement, unless the server says there was none", async () => {
+    const { clock } = await import("../time.js");
+    const waits = () => vi.mocked(clock.sleep).mock.calls.length;
+    seller.behaviour = "silent";
+    net.fuji.authorizationLag = 2;
+    net.fuji.logLag = 1;
+    expect((await pay()).json()).toMatchObject({
+      settled: true,
+      settlement: { note: expect.stringContaining("Found on chain") },
+    });
+    expect(waits()).toBe(2 + 1);
+    // One that stays behind is not waited for longer: the next call for the same thing asks again.
+    net.fuji.authorizationLag = 100;
+    expect((await pay()).json()).toMatchObject({
+      settled: false,
+      settlement: { why: expect.stringContaining("USDC's contract says it has not been used") },
+    });
+    expect(waits()).toBe(3 + 5);
+    net.fuji.authorizationLag = 0;
+    expect((await pay()).text).toContain("had not been seen to settle, and it has since");
+    // A server that asks for payment again did not take this one.
+    seller.behaviour = "refuse";
+    expect((await pay()).json()).toMatchObject({ settled: false, response: { status: 402 } });
+    expect(waits()).toBe(3 + 5);
+  });
 });
 
 describe("agent_activity and avakit-mcp audit", () => {
@@ -989,24 +1015,64 @@ describe("when the server or the network misbehaves", () => {
     expect(result.text).toBe(
       `The payment of 0.01 USDC was signed and sent to ${URL_PAID}, but the paid request failed: ` +
         `Could not reach ${URL_PAID}: terminated. It has settled, in ${last?.settlement}: the money ` +
-        "has left the wallet, and what it paid for did not arrive. Calling x402_pay again pays a " +
-        "second time.",
+        "has left the wallet, and what it paid for did not arrive. Paying again pays a second time.",
     );
     // It is known to have settled, so the next call is not held up by it.
     seller.handle = answer;
     expect((await pay()).json()).toMatchObject({ settled: true });
   });
 
-  it("returns what was paid for when the chain's nodes hang", async () => {
+  it("says that the money has left when the chain shows that it was used, but not where", async () => {
+    const answer = seller.handle.bind(seller);
+    seller.handle = async (url, init) => {
+      const answered = await answer(url, init);
+      if (new Headers(init?.headers).get("PAYMENT-SIGNATURE")) throw new TypeError("terminated");
+      return answered;
+    };
+    net.fuji.override("eth_getLogs", () => {
+      throw { code: -32000, message: "too many logs" };
+    });
+    const result = await pay();
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "terminated. It has settled: the money has left the wallet, and what it paid for did not " +
+        "arrive. Paying again pays a second time.",
+    );
+    expect(result.text).not.toContain("may still settle it");
+    expect((await audit()).at(-1)).toMatchObject({
+      event: "unsettled",
+      reason: expect.stringContaining("USDC's contract says the authorization was used"),
+    });
+  });
+
+  it.each([
+    {
+      hanging: ["eth_getTransactionReceipt", "eth_call", "eth_getLogs"],
+      behaviour: "settle" as const,
+      why: "Avalanche Fuji did not answer within 15 seconds",
+    },
+    {
+      // It answered that the payment was used, and then no more.
+      hanging: ["eth_getLogs"],
+      behaviour: "silent" as const,
+      why:
+        "the server's answer (200) says nothing about a settlement (no PAYMENT-RESPONSE header); " +
+        "Avalanche Fuji did not answer within 15 seconds; USDC's contract says the authorization " +
+        "was used, in a transaction this server could not find or check",
+    },
+  ])("returns what was paid for when the chain's nodes hang ($behaviour)", async ({
+    hanging,
+    behaviour,
+    why,
+  }) => {
+    seller.behaviour = behaviour;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const answer = seller.handle.bind(seller);
       seller.handle = async (url, init) => {
         const answered = await answer(url, init);
         if (new Headers(init?.headers).get("PAYMENT-SIGNATURE")) {
-          for (const method of ["eth_getTransactionReceipt", "eth_call", "eth_getLogs"]) {
-            net.fuji.override(method, () => new Promise(() => {}));
-          }
+          for (const method of hanging) net.fuji.override(method, () => new Promise(() => {}));
         }
         return answered;
       };
@@ -1021,7 +1087,7 @@ describe("when the server or the network misbehaves", () => {
       expect((await paying).json()).toMatchObject({
         paid: true,
         settled: false,
-        settlement: { why: "Avalanche Fuji did not answer within 15 seconds" },
+        settlement: { why },
         response: { status: 200, body: '{"answer":42}' },
       });
       expect(-waited).toBeLessThanOrEqual(16_000);
@@ -1681,10 +1747,13 @@ describe("the edges of what a server can send", () => {
     net.fuji.override("eth_getLogs", () => {
       throw { code: -32000, message: "too many logs" };
     });
-    expect((await pay()).json()).toMatchObject({
+    const hidden = (await pay()).json<{ settled: boolean; settlement: { why: string } }>();
+    expect(hidden).toMatchObject({
       settled: false,
       settlement: { why: expect.stringContaining("could not find or check") },
     });
+    // It was used, so there is no time until which it can be.
+    expect(hidden.settlement).not.toHaveProperty("usableUntil");
     net.fuji.override("eth_blockNumber", () => {
       throw { code: -32000, message: "node is syncing" };
     });

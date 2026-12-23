@@ -190,6 +190,10 @@ export class FakeNode {
   codeDelay = 0;
   /** `eth_getTransactionCount` keeps answering the old count this many times after a transaction. */
   nonceLag = 0;
+  /** USDC's `authorizationState` answers "not used" this many more times once it is: a node that is behind. */
+  authorizationLag = 0;
+  /** `eth_getLogs` finds nothing this many times: a node that is behind the one that wrote the logs. */
+  logLag = 0;
   /** The whole node is unreachable: every request fails at the network. */
   down = false;
   /** The node is up but answers every request with this HTTP status. */
@@ -479,6 +483,10 @@ export class FakeNode {
           "block range too large: total block range in this request exceeds the maximum of 100 blocks",
       };
     }
+    if (this.logLag > 0) {
+      this.logLag -= 1;
+      return [];
+    }
     const found: RpcLog[] = [];
     for (const entry of this.mined.values()) {
       if (!entry.logs || entry.block < from || entry.block > to) continue;
@@ -506,7 +514,12 @@ export class FakeNode {
     if (functionName === "balanceOf") {
       return encodeAbiParameters([{ type: "uint256" }], [this.usdcOf(args[0])]);
     }
-    return encodeAbiParameters([{ type: "bool" }], [this.authorizationUsed(args[0], args[1])]);
+    let used = this.authorizationUsed(args[0], args[1]);
+    if (used && this.authorizationLag > 0) {
+      this.authorizationLag -= 1;
+      used = false;
+    }
+    return encodeAbiParameters([{ type: "bool" }], [used]);
   }
 
   /**

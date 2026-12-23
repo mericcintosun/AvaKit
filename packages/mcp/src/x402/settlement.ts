@@ -213,12 +213,21 @@ export async function findSettlement(
 /** How long the chain is asked about a payment after the server was sent it, in all. */
 export const SETTLEMENT_CHECK_TIMEOUT_MS = 15_000;
 
+/**
+ * How long a question is asked again while its answer leaves out something that
+ * should be there: the node that answers can be a moment behind the one the
+ * settlement went through, or behind the one that was asked before.
+ */
+export const NODE_LAG_MS = 5_000;
+
 /** What a server said about the settlement of a payment it was sent. */
 export interface Claim {
   /** The transaction it names, if it names one. */
   transaction?: Hex;
   /** Why it does not say that this transaction settled the payment. Left out when it does. */
   why?: string;
+  /** Whether it says that it did not settle the payment, or did not take it. */
+  denied?: boolean;
 }
 
 /** What became of a payment, as the chain shows it. */
@@ -230,7 +239,18 @@ export type Outcome =
       /** Whether it was found by its log on chain, because the server did not name it. */
       found: boolean;
     }
-  | { settled: false; transaction?: Hex; block?: bigint; why: string };
+  | {
+      settled: false;
+      /** Whether USDC's contract says it was used all the same: the money has left the wallet. */
+      used: boolean;
+      transaction?: Hex;
+      block?: bigint;
+      why: string;
+    };
+
+/** Added to why a payment is not reported as settled, when it was used all the same. */
+const USED =
+  "; USDC's contract says the authorization was used, in a transaction this server could not find or check";
 
 /**
  * Whether a payment the server was sent has settled. The chain may know better
@@ -249,6 +269,9 @@ export async function settlementOf(
   const { chain, expected, fromBlock, usableUntil } = payment;
   const { token, payer, nonce } = expected;
   const named = claim.transaction === undefined ? {} : { transaction: claim.transaction };
+  const started = clock.now();
+  const askAgain = (since: number) => !signal?.aborted && clock.now() - since < NODE_LAG_MS;
+  let used: boolean | undefined;
 
   const ask = async (): Promise<Outcome> => {
     const claimed: Checked =
@@ -262,38 +285,53 @@ export async function settlementOf(
     const unsettled = (more: string): Outcome => ({
       ...claimed,
       ...named,
+      used: used === true,
       why: claimed.why + more,
     });
-    const used = await authorizationUsed(chain, token, payer, nonce);
+    used = await authorizationUsed(chain, token, payer, nonce);
+    // Not waited for when the server says so too.
+    while (used === false && !claim.denied && askAgain(started)) {
+      await clock.sleep(1_000);
+      used = await authorizationUsed(chain, token, payer, nonce);
+    }
     if (used === undefined) return unsettled("");
     if (!used) {
       return unsettled(
         `; USDC's contract says it has not been used, and it can be until ${usableUntil}`,
       );
     }
-    let found: Hex | undefined;
-    try {
-      if (fromBlock !== undefined) {
-        found = await findSettlement(chain, token, payer, nonce, fromBlock);
+    const search = async (): Promise<Hex | undefined> => {
+      if (fromBlock === undefined) return undefined;
+      try {
+        return await findSettlement(chain, token, payer, nonce, fromBlock);
+      } catch {
+        return undefined;
       }
-    } catch {
-      // Said below: it could not be found.
+    };
+    const searching = clock.now();
+    let found = await search();
+    while (!found && fromBlock !== undefined && askAgain(searching)) {
+      await clock.sleep(1_000);
+      found = await search();
     }
-    // Read the way a named one is: a node can be a moment behind its own logs.
+    // Read the way a named one is: its receipt can be a moment behind its log.
     const checked = found ? await verifySettlement(chain, found, expected, signal) : undefined;
     if (found && checked?.settled) {
       return { settled: true, transaction: found, block: checked.block, found: true };
     }
-    return unsettled(
-      "; USDC's contract says the authorization was used, in a transaction this server could not find or check",
-    );
+    return unsettled(USED);
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<Outcome>((resolve) => {
     timer = setTimeout(() => {
       const why = `${chain.name} did not answer within ${SETTLEMENT_CHECK_TIMEOUT_MS / 1000} seconds`;
-      resolve({ settled: false, ...named, why: claim.why ? `${claim.why}; ${why}` : why });
+      resolve({
+        settled: false,
+        used: used === true,
+        ...named,
+        why: `${claim.why ? `${claim.why}; ` : ""}${why}${used ? USED : ""}`,
+      });
     }, SETTLEMENT_CHECK_TIMEOUT_MS);
   });
   try {

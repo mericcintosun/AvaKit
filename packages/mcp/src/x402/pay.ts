@@ -524,7 +524,8 @@ export interface Paid {
   wallet: "session" | "env";
   settlement:
     | { transaction: string; block: string; explorerUrl?: string; note?: string }
-    | { transaction?: string; why: string; usableUntil: string };
+    // `usableUntil` is left out once the chain says that the authorization was used.
+    | { transaction?: string; why: string; usableUntil?: string };
   response: {
     status: number;
     contentType: string | null;
@@ -838,9 +839,9 @@ export async function pay(
     const outcome = await settle({ why });
     throw new ToolError(
       `The payment of ${usdc(amount)} was signed and sent to ${shownUrl(request.url)}, but ${why}. ` +
-        (outcome.settled
-          ? `It has settled, in ${outcome.transaction}: the money has left the wallet, and what it ` +
-            "paid for did not arrive. Calling x402_pay again pays a second time."
+        (outcome.settled || outcome.used
+          ? `It has settled${outcome.settled ? `, in ${outcome.transaction}` : ""}: the money has ` +
+            "left the wallet, and what it paid for did not arrive. Paying again pays a second time."
           : `The server may still settle it until ${usableUntil}: do not pay again for this before ` +
             "then. A later x402_pay for it first asks the chain whether this one settled."),
     );
@@ -859,12 +860,14 @@ export async function pay(
   }
   if (!claimed) {
     claim.why = `the server's answer (${second.status}) says nothing about a settlement (no PAYMENT-RESPONSE header)`;
+    claim.denied = second.status === 402; // It asks for payment again: it did not take this one.
   } else if (claimed.success !== true) {
     const code =
       typeof claimed.errorReason === "string" && ERROR_CODE.test(claimed.errorReason)
         ? ` (its error code: ${claimed.errorReason})`
         : "";
     claim.why = `the server says the payment did not settle${code}`;
+    claim.denied = true;
   } else if (!claim.transaction) {
     claim.why = "the server says the payment settled, but names no transaction hash";
   }
@@ -905,7 +908,7 @@ export async function pay(
       : {
           ...(outcome.transaction === undefined ? {} : { transaction: outcome.transaction }),
           why: outcome.why,
-          usableUntil,
+          ...(outcome.used ? {} : { usableUntil }),
         },
     response: {
       status: second.status,
