@@ -169,18 +169,18 @@ the `x402-api` template serves, while it is not set), over https unless the host
 machine, with no redirects followed; only USDC on Fuji or the C-Chain with the `exact`
 scheme, never Permit2, usable for at most an hour; at most `AVAKIT_MAX_USDC_PAYMENT`,
 `AVAKIT_MAX_USDC_SESSION` and `AVAKIT_MAX_USDC_DAY`, counted from the moment a payment is
-signed, settled or not; no second payment for the same URL and payee (the query, the
-method and the body are not compared) while an earlier one can still be settled, calls
-that overlap included, nor while the chain cannot say what became of it, nor, when it
-settled in the last 24 hours without its call saying so, before a call has been answered
-with that once (whether the answer was read, the server cannot tell: a client that gave up
-without telling it pays again, and the new answer names the earlier payment); and a
-person's confirmation above `AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment
-while it is not set. The signer checks the token, chain, amount and expiry again when it
-signs, and signs nothing else for the x402 client. A payment is reported as settled only
-when a transaction on chain used its authorization and moved exactly the amount to the
-address that was paid: the one the server names, or, when it names none, the one USDC's own
-log points to. A mainnet payment needs the same three gates as a mainnet transaction. What
+signed, settled or not; no second payment from one wallet on one chain for the same URL and
+payee (the query, the method and the body are not compared) while an earlier one can still
+be settled, calls that overlap included, nor while the chain cannot say what became of it,
+nor, when it settled in the last 24 hours without its call saying so, before a call has
+been answered with that once (whether the answer was read, the server cannot tell: a client
+that gave up without telling it pays again, and the new answer names the earlier payment
+unless its own request fails); and a person's confirmation above
+`AVAKIT_CONFIRM_USDC_ABOVE`, and for every mainnet payment while it is not set. The signer
+checks the token, chain, amount and expiry again when it signs, and signs nothing else for
+the x402 client. A payment is reported as settled only when a transaction on chain used its
+authorization and moved exactly the amount to the address that was paid: the one the server
+names, or, when it names none, the one USDC's own log points to. A mainnet payment needs the same three gates as a mainnet transaction. What
 a paid server answers is returned to the agent as data. Of the rest of what it says, only
 values checked for their shape (an offer's terms, a transaction hash, an x402 error code, a
 media type) and text that is quoted and cut short (why an offer is not paid, where a

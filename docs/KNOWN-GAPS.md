@@ -151,8 +151,15 @@ deployed commit.
      from a new session pays again. Nor does the server notice a client that gives up on a
      call without cancelling it, as version 1 of the MCP Python SDK does after a timeout: the
      same call made again pays again. In both cases the limits hold, and only the answer to
-     the new payment says that there was an earlier one (`otherPayments`). Closes when a
-     payment counts as told only once the same client has asked for something else after it.
+     the new payment says that there was an earlier one (`otherPayments`); an error, when
+     what the new payment paid for does not arrive, does not. Closes when a payment counts as
+     told only once the same client has asked for something else after it.
+   - Also: the last look before a payment's signature leaves goes by this machine's clock.
+     When that clock runs ahead, the offer lasts only seconds, two calls for it overlap and
+     the chain takes longer to answer than the offer lasts, a second signature can leave
+     while the first can still be used. Closes when that look also stops for an earlier
+     payment the call has not asked the chain about (`recordAuthorized`,
+     `packages/mcp/src/policy/payments.ts`).
    - Also: an app from the `x402-api` template settles a payment whose client has stopped
      waiting. With `X402_SETTLER_KEY` it answers `settlement_pending` for one it cannot see on
      chain within about two minutes, and does not look it up later by itself
