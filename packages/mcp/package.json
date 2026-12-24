@@ -28,13 +28,13 @@
   },
   "devDependencies": {
     "@avakit/core": "workspace:*",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@types/node": "catalog:",
     "@x402/core": "2.34.0",
     "@x402/evm": "2.34.0",
     "tsup": "catalog:",
     "typescript": "catalog:",
-    "viem": "2.58.0",
+    "viem": "2.58.14",
     "vitest": "catalog:",
     "zod": "4.6.7"
   },
